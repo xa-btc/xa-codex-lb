@@ -1,6 +1,6 @@
 # Windows desktop application
 
-The XA fork includes a native Windows application that opens the codex-lb dashboard without a console window or separate browser. Its owning contract is the [Windows desktop specification](https://github.com/xa-io/codex-lb/tree/main/openspec/specs/windows-desktop).
+The XA fork includes a native Windows application that opens the codex-lb dashboard without a console window or separate browser. Its owning contract is the [Windows desktop specification](https://github.com/xa-btc/xa-codex-lb/blob/main/openspec/specs/windows-desktop/spec.md).
 
 ## Build it
 

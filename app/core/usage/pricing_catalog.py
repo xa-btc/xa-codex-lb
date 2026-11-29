@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import re
 from dataclasses import asdict, fields
 from datetime import datetime, timezone
 from pathlib import Path
@@ -41,7 +42,7 @@ def _rates(data: dict[str, JsonValue], names: dict[str, str], scale: float = 1.0
     return result
 
 
-def _price(values: dict[str, float]) -> ModelPrice:
+def _price(model: str, values: dict[str, float]) -> ModelPrice:
     if not {"input_per_1m", "output_per_1m"} <= values.keys():
         raise ValueError("Incomplete base prices")
     for prefix in ("priority_", "flex_", "long_context_", "priority_long_context_", "flex_long_context_"):
@@ -51,6 +52,12 @@ def _price(values: dict[str, float]) -> ModelPrice:
             raise ValueError("Incomplete tier prices")
         if present and "long_context_" in prefix and values.get("long_context_threshold_tokens", 0) <= 0:
             raise ValueError("Missing context threshold")
+    # Catalogs do not encode the expiration of OpenAI's published Ultrafast promotion.
+    family = re.sub(r"-\d{4}-\d{2}-\d{2}$", "", model.lower())
+    if family in {"gpt-6.2-astra", "gpt-6.2-sol"}:
+        values.update(ultrafast_multiplier=6.0, ultrafast_launch_multiplier=3.0)
+    elif family in {"gpt-6-astra", "gpt-6.1-sol"}:
+        values["ultrafast_multiplier"] = 6.0
     return ModelPrice(**values)
 
 
@@ -85,7 +92,7 @@ def parse_models_dev(payload: JsonValue) -> dict[str, ModelPrice]:
                 tier_name = _object(_object(mode.get("provider")).get("body")).get("service_tier")
                 if tier_name in ("priority", "flex"):
                     values.update(_rates(_object(mode.get("cost")), {k: f"{tier_name}_{v}" for k, v in names.items()}))
-            result[model.lower()] = _price(values)
+            result[model.lower()] = _price(model, values)
         except (ValueError, OverflowError):
             logger.debug("Ignoring unsupported models.dev price for %s", model)
     if not result:
@@ -124,7 +131,7 @@ def parse_litellm(payload: JsonValue) -> dict[str, ModelPrice]:
                     suffix = f"_above_{threshold // 1000}k_tokens" + (f"_{tier}" if tier else "")
                     prefix = f"{tier}_long_context_" if tier else "long_context_"
                     values.update(_rates(entry, {k + suffix: prefix + v for k, v in base.items()}, 1_000_000))
-            result[model.lower()] = _price(values)
+            result[model.lower()] = _price(model, values)
         except (ValueError, OverflowError):
             logger.debug("Ignoring unsupported LiteLLM price for %s", model)
     if not result:
@@ -174,7 +181,7 @@ def decode_snapshot(payload: JsonValue) -> dict[str, ModelPrice]:
     if root.get("schema_version") != 1:
         raise ValueError("Unsupported pricing snapshot")
     result = {
-        model: _price(_rates(_object(raw), {key: key for key in _FIELDS}))
+        model: _price(model, _rates(_object(raw), {key: key for key in _FIELDS}))
         for model, raw in _object(root.get("models")).items()
     }
     if not result:

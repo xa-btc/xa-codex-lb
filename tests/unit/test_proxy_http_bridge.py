@@ -27325,6 +27325,12 @@ async def test_process_http_bridge_upstream_text_marks_text_delta_downstream_vis
         ),
     )
 
+    from app.modules.proxy.route_activity import recent_route_signals
+
+    assert any(
+        signal.account_id == "acc-visible" and signal.model == "gpt-5.4" and signal.kind == "output"
+        for signal in recent_route_signals()
+    )
     assert request_state.downstream_visible is True
     event_queue = request_state.event_queue
     assert event_queue is not None

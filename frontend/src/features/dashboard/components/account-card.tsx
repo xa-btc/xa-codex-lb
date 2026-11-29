@@ -67,7 +67,7 @@ function QuotaBar({
                   : "text-red-600 dark:text-red-400",
           )}
         >
-          {formatPercentNullable(percent, 1)}
+          {formatPercentNullable(percent, 2, 2)}
         </span>
       </div>
       <div className={cn("h-1.5 w-full overflow-hidden rounded-full", quotaBarTrack(clamped))}>

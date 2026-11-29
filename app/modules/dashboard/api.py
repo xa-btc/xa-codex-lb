@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, Query
 
 from app.core.auth.dashboard_access import DashboardPrincipal, Permission
@@ -9,15 +11,21 @@ from app.core.auth.dependencies import (
     validate_dashboard_session,
 )
 from app.core.openai.model_registry import get_model_registry, is_public_model
+from app.core.usage.pricing import UsageTokens, calculate_cost_from_usage
+from app.core.usage.pricing_catalog import get_active_prices
 from app.db.session import detach_session_objects, get_background_session
-from app.dependencies import DashboardContext, get_dashboard_context
+from app.dependencies import DashboardContext, ProxyContext, get_dashboard_context, get_proxy_context
+from app.modules.dashboard.cli_effort import display_efforts
 from app.modules.dashboard.schemas import (
+    ActiveAccountLeases,
     DashboardOverviewResponse,
     DashboardOverviewTimeframeKey,
     DashboardProjectionsResponse,
+    RoutingSignal,
 )
 from app.modules.model_sources.catalog import source_models_to_upstream_models
 from app.modules.model_sources.repository import ModelSourcesRepository
+from app.modules.proxy.route_activity import recent_route_signals
 
 router = APIRouter(
     prefix="/api",
@@ -51,6 +59,61 @@ async def get_projections(
     context: DashboardContext = Depends(get_dashboard_context),
 ) -> DashboardProjectionsResponse:
     return await context.service.get_projections()
+
+
+@router.get("/dashboard/activity", dependencies=[Depends(require_dashboard_permission(Permission.DASHBOARD_READ))])
+async def get_routing_activity(
+    principal: DashboardPrincipal = Depends(validate_dashboard_session),
+    context: ProxyContext = Depends(get_proxy_context),
+) -> list[ActiveAccountLeases]:
+    show_identity = principal.has(Permission.ACCOUNTS_WRITE)
+    return [
+        ActiveAccountLeases(account_id=account_id if show_identity else None, creates=creates, streams=streams)
+        for account_id, creates, streams in await context.service.active_account_leases()
+    ]
+
+
+@router.get(
+    "/dashboard/activity/signals", dependencies=[Depends(require_dashboard_permission(Permission.DASHBOARD_READ))]
+)
+async def get_activity_signals(
+    principal: DashboardPrincipal = Depends(validate_dashboard_session),
+) -> list[RoutingSignal]:
+    show_identity = principal.has(Permission.ACCOUNTS_WRITE)
+    rows = recent_route_signals()
+    can_read_turns = principal.has(Permission.CONVERSATIONS_READ)
+    efforts = await display_efforts([
+        (row.conversation_id if can_read_turns else None, row.model, row.reasoning_effort, row.observed_at_ms / 1000)
+        for row in rows
+    ])
+    return [
+        RoutingSignal(
+            account_id=row.account_id if show_identity else None,
+            model=row.model,
+            reasoning_effort=effort,
+            kind=row.kind,
+            sequence=row.sequence,
+            observed_at_ms=row.observed_at_ms,
+        )
+        for row, effort in zip(rows, efforts, strict=True)
+    ]
+
+
+@router.get(
+    "/dashboard/activity/quotes", dependencies=[Depends(require_dashboard_permission(Permission.DASHBOARD_READ))]
+)
+async def get_activity_quotes(
+    requested_at: datetime,
+    input_tokens: int = Query(ge=0, le=2**53 - 1),
+    output_tokens: int = Query(ge=0, le=2**53 - 1),
+    cached_tokens: int = Query(ge=0, le=2**53 - 1),
+    service_tier: str | None = Query(None, max_length=64),
+) -> dict[str, float | None]:
+    usage = UsageTokens(input_tokens, output_tokens, min(cached_tokens, input_tokens))
+    return {
+        model: calculate_cost_from_usage(usage, price, service_tier=service_tier, requested_at=requested_at)
+        for model, price in get_active_prices().items()
+    }
 
 
 @router.get("/models", dependencies=[Depends(require_dashboard_permission(Permission.DASHBOARD_READ))])

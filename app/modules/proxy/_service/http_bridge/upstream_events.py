@@ -221,6 +221,7 @@ from app.modules.proxy.helpers import (
     _normalize_error_code,
     is_upstream_model_capacity_error,
 )
+from app.modules.proxy.route_activity import record_route_frame
 from app.modules.proxy.tool_call_dedupe import (
     mark_duplicate_tool_call_downstream_event,
     rewrite_parallel_tool_call_text,
@@ -2724,6 +2725,7 @@ class _HTTPBridgeUpstreamEventsMixin:
                 # that attempt transition before any later recovery await can
                 # classify the send as eventless.
                 _mark_response_create_attempt_observed(matched_request_state, event_type)
+                record_route_frame(session.account.id, matched_request_state.model, event_type, matched_request_state.reasoning_effort, matched_request_state.conversation_id)
                 session.last_upstream_event_generation += 1
                 now = clock.monotonic()
                 if matched_request_state.latency_first_upstream_event_ms is None:

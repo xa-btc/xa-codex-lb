@@ -12,6 +12,21 @@ from app.modules.usage.schemas import MetricsTrends, UsageWindow, UsageWindowRes
 DashboardOverviewTimeframeKey = Literal["1d", "7d", "30d"]
 
 
+class RoutingSignal(DashboardModel):
+    account_id: str | None
+    model: str
+    reasoning_effort: str | None
+    kind: str
+    sequence: int
+    observed_at_ms: int
+
+
+class ActiveAccountLeases(DashboardModel):
+    account_id: str | None
+    creates: int
+    streams: int
+
+
 class DashboardOverviewTimeframe(DashboardModel):
     key: DashboardOverviewTimeframeKey
     window_minutes: int = Field(alias="windowMinutes")

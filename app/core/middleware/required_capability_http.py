@@ -28,6 +28,7 @@ _JSON_BODY_DENY_PATHS = frozenset(
         "/backend-api/codex/responses/compact",
         "/backend-api/codex/images/generations",
         "/v1/responses",
+        "/v1/scoped/responses",
         "/v1/responses/compact",
         "/v1/chat/completions",
         "/v1/embeddings",

@@ -169,7 +169,7 @@ export function formatPercent(value: unknown): string {
   return `${Math.round(numeric)}%`;
 }
 
-export function formatPercentNullable(value: unknown, maximumFractionDigits = 0): string {
+export function formatPercentNullable(value: unknown, maximumFractionDigits = 0, minimumFractionDigits = 0): string {
   const numeric = toNumber(value);
   if (numeric === null) {
     return "--";
@@ -177,7 +177,7 @@ export function formatPercentNullable(value: unknown, maximumFractionDigits = 0)
   if (maximumFractionDigits <= 0) {
     return `${Math.round(numeric)}%`;
   }
-  return `${numeric.toLocaleString("en-US", { maximumFractionDigits })}%`;
+  return `${numeric.toLocaleString("en-US", { minimumFractionDigits, maximumFractionDigits })}%`;
 }
 
 export function formatRate(value: unknown): string {

@@ -3,11 +3,13 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import datetime
 from fnmatch import fnmatchcase
 from typing import Iterable, Mapping
 
 from app.core.openai.models import ResponseUsage
 from app.core.usage.types import UsageCostByModel, UsageCostSummary
+from app.core.utils.time import to_utc_naive, utcnow
 
 
 @dataclass(frozen=True)
@@ -32,6 +34,8 @@ class ModelPrice:
     flex_long_context_input_per_1m: float | None = None
     flex_long_context_output_per_1m: float | None = None
     flex_long_context_cached_input_per_1m: float | None = None
+    ultrafast_multiplier: float | None = None
+    ultrafast_launch_multiplier: float | None = None
 
 
 @dataclass(frozen=True)
@@ -54,6 +58,7 @@ class CostItem:
     model: str
     usage: UsageTokens
     service_tier: str | None = None
+    requested_at: datetime | None = None
 
 
 def _as_number(value: int | float | None) -> float | None:
@@ -330,6 +335,8 @@ DEFAULT_PRICING_MODELS: dict[str, ModelPrice] = {
 }
 
 DEFAULT_MODEL_ALIASES: dict[str, str] = {
+    "gpt-6.1-sol-*": "gpt-6.1-sol",
+    "gpt-6-astra-*": "gpt-6-astra",
     "gpt-5.6": "gpt-5.6-sol",
     "gpt-5.6-sol*": "gpt-5.6-sol",
     "gpt-5.6-terra*": "gpt-5.6-terra",
@@ -372,6 +379,10 @@ def resolve_model_alias(model: str, aliases: Mapping[str, str]) -> str | None:
     if not matched:
         return None
     return max(matched, key=lambda item: item[0])[1]
+
+
+# OpenAI's 6.2 Ultrafast launch price ends at midnight Pacific on March 1, 2027.
+_ULTRAFAST_PROMOTION_END_UTC = datetime(2027, 3, 1, 8)
 
 
 def get_pricing_for_model(
@@ -431,6 +442,7 @@ def _effective_rates(
     price: ModelPrice,
     *,
     service_tier: str | None,
+    requested_at: datetime | None,
 ) -> tuple[float, float, float]:
     is_long_context = (
         price.long_context_threshold_tokens is not None
@@ -486,6 +498,14 @@ def _effective_rates(
         )
         output_rate = price.long_context_output_per_1m
 
+    if _normalize_service_tier(service_tier) == "ultrafast" and price.ultrafast_multiplier is not None:
+        multiplier = price.ultrafast_multiplier
+        if price.ultrafast_launch_multiplier is not None:
+            when = to_utc_naive(requested_at) if requested_at is not None else utcnow()
+            if when < _ULTRAFAST_PROMOTION_END_UTC:
+                multiplier = price.ultrafast_launch_multiplier
+        return input_rate * multiplier, cached_rate * multiplier, output_rate * multiplier
+
     return input_rate, cached_rate, output_rate
 
 
@@ -494,8 +514,9 @@ def calculate_cost_from_usage(
     price: ModelPrice,
     *,
     service_tier: str | None = None,
+    requested_at: datetime | None = None,
 ) -> float | None:
-    breakdown = calculate_cost_breakdown_from_usage(usage, price, service_tier=service_tier)
+    breakdown = calculate_cost_breakdown_from_usage(usage, price, service_tier=service_tier, requested_at=requested_at)
     if breakdown is None:
         return None
     return breakdown.total_usd
@@ -507,6 +528,7 @@ def calculate_cost_breakdown_from_usage(
     *,
     service_tier: str | None = None,
     precision: int | None = None,
+    requested_at: datetime | None = None,
 ) -> UsageCostBreakdown | None:
     normalized = _normalize_usage(usage)
     if not normalized:
@@ -517,6 +539,7 @@ def calculate_cost_breakdown_from_usage(
         normalized,
         price,
         service_tier=service_tier,
+        requested_at=requested_at,
     )
 
     input_usd = (billable_input / 1_000_000) * input_rate
@@ -562,7 +585,7 @@ def calculate_costs(
         if not resolved:
             continue
         canonical, price = resolved
-        cost = calculate_cost_from_usage(usage, price, service_tier=item.service_tier)
+        cost = calculate_cost_from_usage(usage, price, service_tier=item.service_tier, requested_at=item.requested_at)
         if cost is None:
             continue
         totals[canonical] += cost

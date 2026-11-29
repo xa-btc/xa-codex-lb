@@ -100,12 +100,8 @@ type DonutDatum = {
 };
 
 function formatUsedPercent(percent: number): string {
-  if (!Number.isFinite(percent) || percent <= 0) {
-    return "0%";
-  }
-
-  const maximumFractionDigits = percent < 10 ? 1 : 0;
-  return `${percent.toLocaleString("en-US", { maximumFractionDigits })}%`;
+  const used = Number.isFinite(percent) ? Math.max(0, percent) : 0;
+  return `${used.toFixed(2)}%`;
 }
 
 export function DonutChart({ items, total, centerValue, title, subtitle, safeLine, centerLayout = "remaining" }: DonutChartProps) {

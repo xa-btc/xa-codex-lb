@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import (
     BaseModel,
     ConfigDict,
@@ -126,6 +128,21 @@ class V1ResponsesRequest(BaseModel):
         else:
             data["input"] = input_items
         return ResponsesRequest.model_validate(data)
+
+
+class ScopedResponsesRequest(BaseModel):
+    """Independent text reviews eligible for account-pool balancing."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    model: str = Field(min_length=1)
+    input: str
+    instructions: str = ""
+    tools: list[JsonValue] = Field(default_factory=list, max_length=0)
+    reasoning: ResponsesReasoning | None = None
+    text: ResponsesTextControls | None = None
+    store: Literal[False] = False
+    stream: Literal[False] = False
 
 
 class V1ResponsesCompactRequest(BaseModel):

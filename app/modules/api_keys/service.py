@@ -1134,6 +1134,7 @@ class ApiKeysService:
                     effective_output_tokens,
                     effective_cached_input_tokens,
                     service_tier,
+                    requested_at=reservation.created_at,
                 )
             )
 
@@ -2073,6 +2074,8 @@ def _calculate_cost_microdollars(
     output_tokens: int,
     cached_input_tokens: int,
     service_tier: str | None = None,
+    *,
+    requested_at: datetime | None = None,
 ) -> int:
     resolved = get_pricing_for_model(model)
     if resolved is None:
@@ -2083,7 +2086,7 @@ def _calculate_cost_microdollars(
         output_tokens=float(output_tokens),
         cached_input_tokens=float(cached_input_tokens),
     )
-    cost_usd = calculate_cost_from_usage(usage, price, service_tier=service_tier)
+    cost_usd = calculate_cost_from_usage(usage, price, service_tier=service_tier, requested_at=requested_at)
     if cost_usd is None:
         return 0
     return int(cost_usd * 1_000_000)

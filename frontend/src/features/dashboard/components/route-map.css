@@ -1,0 +1,28 @@
+.route-map-scroll { overflow: auto; max-height: 520px; background: radial-gradient(ellipse at center, color-mix(in oklab, var(--primary) 12%, transparent), transparent 52%), radial-gradient(color-mix(in oklab, var(--muted-foreground) 15%, transparent) 1px, transparent 1px); background-size: auto, 15px 15px; }
+.dark .route-map { --route-lightness: .79; }
+.route-map { --route-lightness: .49; width: 100%; min-width: 640px; display: block; }
+.route-heading { fill: var(--muted-foreground); font: 600 10px ui-monospace, monospace; letter-spacing: 1.5px; text-transform: uppercase; }
+.route-node { fill: var(--card); stroke: var(--border); }
+.route-label { display:flex; align-items:center; gap:5px; height:100%; font: 500 12px ui-monospace, monospace; }
+.route-label span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.route-label b { color: var(--primary); }
+.route-wire, .route-current { fill:none; stroke:currentColor; stroke-width:1.5; stroke-opacity:.58; }
+.route-wire.leased { stroke-opacity:.8; }
+.route-wire.highlighted { stroke-opacity:.92; }
+.route-current { stroke-opacity:1; stroke-dasharray:2 18; animation:route-flow 1.3s linear infinite; }
+.route-packets { filter:drop-shadow(0 0 3px currentColor); }
+@keyframes route-flow { to { stroke-dashoffset: -40; } }
+@media (prefers-reduced-motion: reduce) {
+  .route-current { animation:none; }
+  .route-packets { display:none; }
+}
+.route-model { display:flex; flex-direction:column; justify-content:center; height:100%; font:500 12px ui-monospace, monospace; }
+.route-model span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.route-model small { color:var(--muted-foreground); font-size:9px; }
+.route-model-detail { display:flex; align-items:center; gap:6px; margin-top:2px; }
+.route-model-detail b { border-radius:4px; padding:1px 5px; background:var(--muted); color:var(--primary); font-size:10px; font-weight:600; text-transform:capitalize; }
+.route-account-card { color:var(--card-foreground); display:grid; align-content:center; gap:4px; height:100%; }
+.route-account-card .route-label { height:auto; }
+.route-balances { display:grid; grid-template-columns:1fr auto; gap:1px 6px; font-size:10px; line-height:12px; }
+.route-balances dt { color:var(--muted-foreground); }
+.route-balances dd { text-align:right; font-variant-numeric:tabular-nums; }

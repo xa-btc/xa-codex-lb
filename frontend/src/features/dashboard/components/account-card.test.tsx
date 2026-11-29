@@ -24,13 +24,13 @@ describe("AccountCard", () => {
 
   it("keeps the last quota visible while a refreshed value is temporarily unknown", () => {
     const account = createAccountSummary({
-      usage: { primaryRemainingPercent: 64, secondaryRemainingPercent: 73 },
+      usage: { primaryRemainingPercent: 64.126, secondaryRemainingPercent: 73 },
       windowMinutesPrimary: 300,
       windowMinutesSecondary: 10_080,
     });
     const { rerender } = render(<AccountCard account={account} />);
 
-    expect(screen.getByText("64%")).toBeInTheDocument();
+    expect(screen.getByText("64.13%")).toBeInTheDocument();
 
     rerender(
       <AccountCard
@@ -43,7 +43,7 @@ describe("AccountCard", () => {
       />,
     );
 
-    expect(screen.getByText("64%")).toBeInTheDocument();
+    expect(screen.getByText("64.13%")).toBeInTheDocument();
     expect(screen.getByText("5h")).toBeInTheDocument();
   });
 

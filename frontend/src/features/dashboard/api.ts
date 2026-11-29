@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { get } from "@/lib/api-client";
 
 import {
@@ -10,6 +11,7 @@ import {
   RequestLogsResponseSchema,
   type ConversationTimeframe,
   type OverviewTimeframe,
+  type RequestLog,
   type RequestLogTimeframe,
 } from "@/features/dashboard/schemas";
 
@@ -18,6 +20,7 @@ const REQUEST_LOGS_PATH = "/api/request-logs";
 const CONVERSATIONS_PATH = "/api/conversations";
 
 export type RequestLogsListFilters = {
+  activityDisplay?: boolean;
   limit?: number;
   offset?: number;
   search?: string;
@@ -65,8 +68,44 @@ export function getDashboardProjections() {
   return get(`${DASHBOARD_PATH}/projections`, DashboardProjectionsSchema);
 }
 
+const leasesSchema = z.array(z.object({
+  accountId: z.string().nullable(),
+  creates: z.number().int().nonnegative(),
+  streams: z.number().int().nonnegative(),
+}));
+
+const signalSchema = z.object({
+  accountId: z.string().nullable(),
+  model: z.string(),
+  reasoningEffort: z.string().nullable().default(null),
+  kind: z.enum(["started", "output", "reasoning", "tool"]),
+  sequence: z.number().int(),
+  observedAtMs: z.number(),
+});
+export type RouteSignal = z.infer<typeof signalSchema>;
+export function getActivitySignals() {
+  return get("/api/dashboard/activity/signals", signalSchema.array());
+}
+
+export function getActivityQuotes(row: RequestLog) {
+  if (row.inputTokens == null || row.outputTokens == null) throw new Error("Missing request usage");
+  const params = new URLSearchParams({
+    requested_at: row.requestedAt,
+    input_tokens: String(row.inputTokens),
+    output_tokens: String(row.outputTokens),
+    cached_tokens: String(row.cachedInputTokens ?? 0),
+  });
+  if (row.serviceTier) params.set("service_tier", row.serviceTier);
+  return get("/api/dashboard/activity/quotes?" + params, z.record(z.string(), z.number().nonnegative().nullable()));
+}
+
+export function getRoutingActivity() {
+  return get("/api/dashboard/activity", leasesSchema);
+}
+
 export function getRequestLogs(params: RequestLogsListFilters = {}) {
   const query = new URLSearchParams();
+  if (params.activityDisplay) query.set("activityDisplay", "true");
   if (typeof params.limit === "number") {
     query.set("limit", String(params.limit));
   }

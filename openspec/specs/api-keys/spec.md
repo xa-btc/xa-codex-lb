@@ -1943,3 +1943,35 @@ The database SHALL provide an index that supports filtering request logs by API 
 - **THEN** the `request_logs` table includes an index whose leading key columns are `api_key_id` and descending `requested_at`
 - **AND** the 7-day account-cost breakdown query for an API key is satisfiable by that index for its filter phase
 
+### Requirement: GPT-6.2 and GPT-6.1 Terra request pricing
+
+The system MUST price GPT-6.2 Astra, GPT-6.2 Sol, and GPT-6.1 Terra from the bundled catalog for default and Fast/Priority requests, and price Terra Flex requests at their published rates. The full request MUST use long-context rates above 272,000 input tokens including cache reads. Ultrafast requests for GPT-6.2 Astra and Sol MUST cost three times Standard through February 28, 2027 Pacific time and six times Standard thereafter. Historical request estimates MUST use the request timestamp.
+
+#### Scenario: Cached long-context Astra on Fast
+
+- **WHEN** a GPT-6.2 Astra request on Fast uses 300,000 input tokens including 200,000 cached and generates 10,000 output tokens
+- **THEN** the request log and usage summary include an estimated USD 4.72
+
+#### Scenario: Ultrafast promotion expires
+
+- **WHEN** identical GPT-6.2 Sol requests on Ultrafast span midnight on March 1, 2027 in Los Angeles
+- **THEN** the earlier request costs three times Standard and the later request costs six times Standard
+
+### Requirement: Account-scoped stateless Responses
+
+The proxy SHALL expose a public version probe at `GET /v1/scoped/responses`. The corresponding POST SHALL require a valid API key with a nonempty explicit subscription account assignment and one `X-XM-Account-Pool` header equal to the lowercase SHA-256 digest of the sorted UTF-8 account IDs joined by newlines. It SHALL use the assigned subscription accounts with ordinary balancing, key controls and usage accounting for stateless non-streaming text reviews.
+
+#### Scenario: Discover an installed provider
+
+- **WHEN** a client requests the version without a key
+- **THEN** it receives `accountScopeVersion` equal to 1.
+
+#### Scenario: Verify a saved pool
+
+- **WHEN** the key assignment and digest match and a client submits a stateless text review
+- **THEN** the proxy dispatches using only the assigned subscription accounts and returns the normal Responses payload.
+
+#### Scenario: Fail closed
+
+- **WHEN** the key is missing or invalid, the pool is absent or mismatched, or the request requires continuity or tools
+- **THEN** the proxy rejects the request before dispatch.

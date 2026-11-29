@@ -837,6 +837,7 @@ async def test_selection_releases_lease_when_persistence_fails(
         nonlocal persist_calls
         persist_calls += 1
         assert await balancer.account_pressure_snapshot(account.id) == (0, 1, 42.0)
+        assert await balancer.active_account_leases() == [(account.id, 0, 1)]
         raise RuntimeError("persistence failed")
 
     release_spy = AsyncMock(wraps=balancer.release_account_lease)
@@ -852,6 +853,7 @@ async def test_selection_releases_lease_when_persistence_fails(
     assert release_call is not None
     assert release_call.args[0] is not None
     assert sticky_repo.get_calls == (1 if sticky else 0)
+    assert await balancer.active_account_leases() == []
     assert await balancer.account_pressure_snapshot(account.id) == (0, 0, 0.0)
 
 

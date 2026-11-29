@@ -14,13 +14,17 @@ export const CORE_NAV_ITEMS = [
   { to: "/settings", labelKey: "nav.settings", requires: "dashboard:read" },
 ] as const satisfies readonly NavItem[];
 
+export const NATIVE_NAV_ITEMS = [
+  { to: "/activity", labelKey: "nav.activity", requires: "dashboard:read" },
+] as const satisfies readonly NavItem[];
+
 export const ADVANCED_NAV_ITEMS = [
   { to: "/automations", labelKey: "nav.automations", requires: "dashboard:read" },
 ] as const satisfies readonly NavItem[];
 
 /** The permission a route needs, looked up from the nav definition (`null` for unlisted routes). */
 export function routePermission(pathname: string): Permission | null {
-  const item = [...CORE_NAV_ITEMS, ...ADVANCED_NAV_ITEMS].find(
+  const item = [...CORE_NAV_ITEMS, ...ADVANCED_NAV_ITEMS, ...NATIVE_NAV_ITEMS].find(
     (candidate) => pathname === candidate.to || pathname.startsWith(`${candidate.to}/`),
   );
   return item?.requires ?? null;

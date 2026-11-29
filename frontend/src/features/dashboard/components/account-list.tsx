@@ -74,7 +74,7 @@ function quotaLabel(label: string, percent: number | null, resetAt: string | nul
   return {
     label,
     percent,
-    percentLabel: formatPercentNullable(percent, 1),
+    percentLabel: formatPercentNullable(percent, 2, 2),
     resetLabel: formatQuotaResetLabel(resetAt ?? null),
   };
 }
@@ -233,7 +233,7 @@ function SortHeader({
   );
 }
 
-function AccountQuotaCells({ account }: { account: AccountSummary }) {
+export function AccountQuotaCells({ account, compact = false }: { account: AccountSummary; compact?: boolean }) {
   const { t } = useTranslation();
   const primaryState = useSmoothPercent(account.usage?.primaryRemainingPercent ?? null);
   const secondaryState = useSmoothPercent(account.usage?.secondaryRemainingPercent ?? null);
@@ -252,16 +252,16 @@ function AccountQuotaCells({ account }: { account: AccountSummary }) {
           quotaLabel("Weekly", secondaryState.percent, account.resetAtSecondary),
         ];
   return (
-    <div className="grid gap-1.5 text-xs">
+    <div className={compact ? "grid gap-0.5 text-[10px] leading-3" : "grid gap-1.5 text-xs"}>
       {quotas.map((quota) => (
-        <div key={quota.label} className="grid grid-cols-[2.75rem_minmax(3rem,auto)_minmax(2.75rem,0.45fr)_minmax(0,1fr)] items-center gap-2">
+        <div key={quota.label} className={compact ? "grid grid-cols-[3.2rem_3rem_1fr] items-center gap-1" : "grid grid-cols-[2.75rem_minmax(3rem,auto)_minmax(2.75rem,0.45fr)_minmax(0,1fr)] items-center gap-2"}>
           <span className="text-muted-foreground">{localizedQuotaLabel(quota.label, t)}</span>
           <span className="font-medium tabular-nums text-foreground">{quota.percentLabel}</span>
           <QuotaMeter percent={quota.percent} />
-          <span className="inline-flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground">
+          {!compact && <span className="inline-flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground">
             <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
             <span className="truncate">{quota.resetLabel}</span>
-          </span>
+          </span>}
         </div>
       ))}
     </div>

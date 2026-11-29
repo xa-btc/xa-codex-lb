@@ -7,7 +7,7 @@ import { Link, NavLink, useLocation } from "react-router-dom";
 import { CodexLogo } from "@/components/brand/codex-logo";
 import { AccountMenu } from "@/components/layout/account-menu";
 import { LanguageToggle, LanguageToggleMobile } from "@/components/layout/language-toggle";
-import { ADVANCED_NAV_ITEMS, CORE_NAV_ITEMS } from "@/components/layout/nav-items";
+import { ADVANCED_NAV_ITEMS, CORE_NAV_ITEMS, NATIVE_NAV_ITEMS } from "@/components/layout/nav-items";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -47,7 +47,9 @@ export function AppHeader({
   // the individual tier, where there is no account chip to hang a badge on —
   // so the indicator is a sibling of the chip, not an item inside its menu.
   const breakGlassSession = useAuthStore((state) => state.breakGlassSession);
-  const coreNavItems = CORE_NAV_ITEMS.filter((item) => hasPermission(permissions, item.requires));
+  const nativeHost = (window as Window & { chrome?: { webview?: unknown } }).chrome?.webview;
+  const tabs = nativeHost ? [...CORE_NAV_ITEMS, ...NATIVE_NAV_ITEMS] : CORE_NAV_ITEMS;
+  const coreNavItems = tabs.filter((item) => hasPermission(permissions, item.requires));
   const advancedNavItems = ADVANCED_NAV_ITEMS.filter((item) => hasPermission(permissions, item.requires));
   // Individual installs keep today's Logout button; from the team tier the
   // signed-in account gets the avatar chip and its menu instead (desktop; the

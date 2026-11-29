@@ -273,17 +273,17 @@ The Codex-base and `/v1` image generation and edit routes MUST require a valid p
 - **WHEN** an Images request omits the required-capability carrier
 - **THEN** the route retains its existing authentication, validation, account-routing, observability, and response behavior
 
-### Requirement: Internal host selection
-Images generation and edit routes MUST select the first candidate with nonempty registry plan visibility and no suppression, ordered as `gpt-5.6-luna`, `gpt-5.5`. If none qualifies, they MUST use `gpt-5.6-luna`. Public image model IDs MUST remain unchanged.
+### Requirement: Configurable image host model
 
-#### Scenario: Cold registry prefers the current host
-- **WHEN** the registry uses the bootstrap catalog
-- **THEN** the internal model is `gpt-5.6-luna`
+The system SHALL select the internal Responses host for image generation and editing from `CODEX_LB_IMAGES_HOST_MODEL`, defaulting to `gpt-6-astra`. This setting MUST NOT replace the requested public `gpt-image-*` renderer, weaken account eligibility checks, or change public model policy and accounting. The setting MUST apply equally to `/v1/images/*` and `/backend-api/codex/images/*` aliases.
 
-#### Scenario: Preferred model unavailable in registry
-- **WHEN** only `gpt-5.5` has registry plan visibility without suppression
-- **THEN** the internal model is `gpt-5.5`
+#### Scenario: Configured host preserves the image renderer
 
-#### Scenario: No candidate qualifies
-- **WHEN** neither candidate has plan visibility without suppression
-- **THEN** the selected host is `gpt-5.6-luna` and existing downstream error handling applies
+- **WHEN** the deployment selects an eligible Responses host and a client requests an image renderer
+- **THEN** the upstream Responses request uses that configured host
+- **AND** the `image_generation` tool retains the requested renderer and image parameters
+
+#### Scenario: Unavailable configured host fails explicitly
+
+- **WHEN** no account supports the configured host
+- **THEN** the existing model-eligibility error is returned without silently substituting another host or image renderer

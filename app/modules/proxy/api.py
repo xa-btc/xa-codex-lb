@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import math
@@ -144,7 +145,6 @@ from app.core.openai.chat_responses import (
     stream_chat_chunks,
 )
 from app.core.openai.exceptions import ClientPayloadError
-from app.core.openai.host_models import resolve_default_host_model
 from app.core.openai.images import (
     DEFAULT_PUBLIC_IMAGE_MODEL,
     V1ImageResponse,
@@ -171,7 +171,7 @@ from app.core.openai.requests import (
     responses_request_has_explicit_prompt_cache_controls,
     strip_replayed_tool_call_namespaces_from_payload,
 )
-from app.core.openai.v1_requests import V1ResponsesCompactRequest, V1ResponsesRequest
+from app.core.openai.v1_requests import ScopedResponsesRequest, V1ResponsesCompactRequest, V1ResponsesRequest
 from app.core.request_locality import (
     FORWARDED_CHAIN_HEADER_NAMES,
     parse_trusted_proxy_networks,
@@ -466,6 +466,11 @@ v1_router = APIRouter(
 v1_ws_router = APIRouter(
     prefix="/v1",
     tags=["proxy"],
+)
+scoped_router = APIRouter(
+    prefix="/v1/scoped",
+    tags=["proxy"],
+    dependencies=[Depends(set_openai_error_format)],
 )
 usage_router = APIRouter(
     tags=["proxy"],
@@ -1480,6 +1485,59 @@ async def v1_responses(
             prohibit_fast_mode=prohibit_fast_mode,
         )
     return _mark_subscription_prompt_cache_fallback(response, responses_payload)
+
+
+@scoped_router.get("/responses/", include_in_schema=False)
+@scoped_router.get("/responses")
+async def scoped_responses_version() -> dict[str, int]:
+    return {"accountScopeVersion": 1}
+
+
+@scoped_router.post("/responses/", response_model=OpenAIResponseResult, include_in_schema=False)
+@scoped_router.post("/responses", response_model=OpenAIResponseResult)
+async def scoped_responses(
+    request: Request,
+    payload: ScopedResponsesRequest,
+    api_key: ApiKeyData = Security(validate_required_proxy_api_key),
+    context: ProxyContext = Depends(get_proxy_context),
+) -> Response:
+    ids = api_key.assigned_account_ids
+    digest = hashlib.sha256("\n".join(sorted(ids)).encode("utf-8")).hexdigest()
+    if (
+        not api_key.account_assignment_scope_enabled
+        or not ids
+        or any("\n" in account_id or "\r" in account_id for account_id in ids)
+        or request.headers.getlist("x-xm-account-pool") != [digest]
+    ):
+        return _logged_error_json_response(
+            request,
+            409,
+            openai_error(
+                "account_scope_mismatch",
+                "The API key does not match the selected account pool.",
+                "invalid_request_error",
+            ),
+        )
+    try:
+        # Responses-Lite models with reserved model tools require the optional tools field to be omitted.
+        review = ResponsesRequest.model_validate(
+            payload.model_dump(mode="json", by_alias=True, exclude_none=True, exclude={"tools"})
+        )
+        enforce_strict_text_format(review)
+    except ClientPayloadError as exc:
+        return _logged_error_json_response(request, 400, openai_client_payload_error(exc))
+    except ValidationError as exc:
+        return _logged_error_json_response(request, 400, openai_validation_error(exc))
+    # Subscription-only collection keeps the original key limits and usage settlement.
+    # Independent reviews carry no client affinity, bridge owner or provider credentials.
+    return await _collect_responses(
+        request,
+        review,
+        context,
+        api_key,
+        forwarded_headers={},
+        prohibit_fast_mode=await _prohibit_fast_mode_enabled(),
+    )
 
 
 @internal_router.post(
@@ -3315,7 +3373,7 @@ async def _proxy_images_generation_request(
 
     public_model = payload.model
     assert public_model is not None
-    host_model = resolve_default_host_model()
+    host_model = proxy_service_module.get_settings().images_host_model
 
     try:
         validate_model_access(api_key, effective_model)
@@ -3620,7 +3678,7 @@ async def _proxy_images_edit_request(
 
     public_model = payload.model
     assert public_model is not None
-    host_model = resolve_default_host_model()
+    host_model = proxy_service_module.get_settings().images_host_model
 
     try:
         validate_model_access(api_key, effective_model)
@@ -6798,7 +6856,9 @@ async def _collect_responses(
     api_key_policy_already_applied: bool = False,
     preserve_upstream_stream_mode: bool = False,
     prohibit_fast_mode: bool = False,
+    forwarded_headers: Mapping[str, str] | None = None,
 ) -> Response:
+    request_headers = request.headers if forwarded_headers is None else forwarded_headers
     service_tier_was_enforced = False
     if not api_key_policy_already_applied:
         # The replaced effort is discarded: this path uses subscription
@@ -6840,12 +6900,12 @@ async def _collect_responses(
     )
     bridge_active = await _http_bridge_active_for_request(
         payload,
-        request.headers,
+        request_headers,
         api_key,
         preferred=prefer_http_bridge,
     )
     downstream_turn_state = (
-        proxy_affinity_module.ensure_http_downstream_turn_state(request.headers) if bridge_active else None
+        proxy_affinity_module.ensure_http_downstream_turn_state(request_headers) if bridge_active else None
     )
     client_ip = resolve_request_client_host(request)
     turn_state_headers = (
@@ -6859,7 +6919,7 @@ async def _collect_responses(
     if prefer_http_bridge:
         stream = context.service.stream_http_responses(
             payload,
-            request.headers,
+            request_headers,
             codex_session_affinity=codex_session_affinity,
             propagate_http_errors=True,
             openai_cache_affinity=openai_cache_affinity,
@@ -6873,7 +6933,7 @@ async def _collect_responses(
     else:
         stream = context.service.stream_responses(
             payload,
-            request.headers,
+            request_headers,
             codex_session_affinity=codex_session_affinity,
             propagate_http_errors=True,
             openai_cache_affinity=openai_cache_affinity,

@@ -13,7 +13,7 @@ export type WeeklyCreditsPaceCardProps = {
 };
 
 function formatPercent(value: number): string {
-  return `${Math.round(value)}%`;
+  return `${value.toFixed(2)}%`;
 }
 
 function formatApproxPercent(value: number): string {
@@ -26,7 +26,7 @@ function formatSignedPercent(value: number): string {
 
 function formatHeadroomPercent(value: number): string {
   const clamped = Math.max(0, value);
-  return clamped > 0 && clamped < 10 ? `${clamped.toFixed(1)}%` : `${Math.round(clamped)}%`;
+  return `${clamped.toFixed(2)}%`;
 }
 
 function formatProAccountEquivalent(value: number): string {
@@ -406,7 +406,7 @@ function RunwayWeeklyCreditsPaceCard({
                   </span>
                   <span className="min-w-0 text-right tabular-nums">
                     {t("dashboard.weeklyPace.recommendations.throttleTo", {
-                      percent: formatPercent(throttleToPercent),
+                      percent: `${Math.round(throttleToPercent)}%`,
                     })}
                   </span>
                 </div>

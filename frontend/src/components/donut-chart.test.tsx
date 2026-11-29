@@ -65,7 +65,7 @@ describe("DonutChart", () => {
     expect(screen.getByText("Account A")).toBeInTheDocument();
     expect(screen.getByText("Account B")).toBeInTheDocument();
     expect(screen.getByText("Remaining")).toBeInTheDocument();
-    expect(screen.getByTestId("donut-caption")).toHaveTextContent("Total 200 · 0% used");
+    expect(screen.getByTestId("donut-caption")).toHaveTextContent("Total 200 · 0.00% used");
     expect(screen.getByTestId("donut-used-row")).toHaveTextContent("Used0");
 
     const svg = container.querySelector("svg");
@@ -112,7 +112,7 @@ describe("DonutChart", () => {
     // When total > sum(items), there should be 3 cells (2 items + 1 consumed gray)
     const cells = container.querySelectorAll(".recharts-pie-sector");
     expect(cells).toHaveLength(3);
-    expect(screen.getByTestId("donut-caption")).toHaveTextContent("Total 500 · 60% used");
+    expect(screen.getByTestId("donut-caption")).toHaveTextContent("Total 500 · 60.00% used");
     expect(screen.getByTestId("donut-used-value")).toHaveTextContent("300");
   });
 
@@ -150,7 +150,7 @@ describe("DonutChart", () => {
     );
 
     expect(screen.getByText("200")).toBeInTheDocument();
-    expect(screen.getByTestId("donut-caption")).toHaveTextContent("Total 500 · 60% used");
+    expect(screen.getByTestId("donut-caption")).toHaveTextContent("Total 500 · 60.00% used");
   });
 
   it("renders a gray Used row beneath the account legend", () => {

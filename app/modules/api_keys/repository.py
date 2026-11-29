@@ -67,6 +67,7 @@ class UsageReservationData:
     model: str
     status: str
     items: list[UsageReservationItemData]
+    created_at: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -761,6 +762,7 @@ class ApiKeysRepository:
             return None
         return UsageReservationData(
             reservation_id=row.id,
+            created_at=row.created_at,
             api_key_id=row.api_key_id,
             model=row.model,
             status=row.status,

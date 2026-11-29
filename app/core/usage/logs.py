@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Protocol
 
 from app.core.usage.pricing import (
@@ -25,6 +26,9 @@ CLIENT_DISCONNECT_ERROR_CODE = "client_disconnected"
 
 
 class RequestLogLike(Protocol):
+    @property
+    def requested_at(self) -> datetime | None: ...
+
     @property
     def model(self) -> str | None: ...
 
@@ -89,11 +93,11 @@ def calculated_cost_from_log(log: RequestLogLike, *, precision: int | None = Non
     usage = usage_tokens_from_log(log)
     if not usage:
         return None
-    resolved = get_pricing_for_model(log.model, None, None)
+    resolved = get_pricing_for_model(log.model)
     if not resolved:
         return None
     _, price = resolved
-    cost = calculate_cost_from_usage(usage, price, service_tier=log.service_tier)
+    cost = calculate_cost_from_usage(usage, price, service_tier=log.service_tier, requested_at=log.requested_at)
     if cost is None:
         return None
     if precision is None:
@@ -126,15 +130,18 @@ def cost_breakdown_from_log(log: RequestLogLike, *, precision: int | None = None
     raw_total_usd: float | None = None
     total_usd: float | None = None
     if log.model:
-        resolved = get_pricing_for_model(log.model, None, None)
+        resolved = get_pricing_for_model(log.model)
         if resolved is not None:
             _, price = resolved
+            requested_at = log.requested_at
             input_tokens = log.input_tokens
             cached_tokens = cached_input_tokens_from_log(log)
             output_tokens = output_tokens_from_log(log)
             usage = usage_tokens_from_log(log)
             if usage is not None:
-                raw_full_breakdown = calculate_cost_breakdown_from_usage(usage, price, service_tier=log.service_tier)
+                raw_full_breakdown = calculate_cost_breakdown_from_usage(
+                    usage, price, service_tier=log.service_tier, requested_at=requested_at
+                )
                 if raw_full_breakdown is not None:
                     raw_total_usd = raw_full_breakdown.total_usd
                 full_breakdown = calculate_cost_breakdown_from_usage(
@@ -142,6 +149,7 @@ def cost_breakdown_from_log(log: RequestLogLike, *, precision: int | None = None
                     price,
                     service_tier=log.service_tier,
                     precision=precision,
+                    requested_at=requested_at,
                 )
                 if full_breakdown is not None:
                     total_usd = full_breakdown.total_usd
@@ -155,6 +163,7 @@ def cost_breakdown_from_log(log: RequestLogLike, *, precision: int | None = None
                     price,
                     service_tier=log.service_tier,
                     precision=precision,
+                    requested_at=requested_at,
                 )
                 if input_breakdown is not None:
                     input_usd = input_breakdown.input_usd
@@ -169,6 +178,7 @@ def cost_breakdown_from_log(log: RequestLogLike, *, precision: int | None = None
                     price,
                     service_tier=log.service_tier,
                     precision=precision,
+                    requested_at=requested_at,
                 )
                 if output_breakdown is not None:
                     output_usd = output_breakdown.output_usd

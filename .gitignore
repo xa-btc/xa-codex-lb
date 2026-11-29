@@ -42,6 +42,13 @@ frontend/coverage/
 *~
 
 # Local
+/xa docs/
+/xa backups/
+/xa-app/build/
+/xa-app/deps/
+/xa-app/release/
+/xa-app/backups/
+/xa-app/crash_log_*.log
 .local/
 .worktrees/
 certs/

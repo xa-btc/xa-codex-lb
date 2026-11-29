@@ -443,3 +443,29 @@ async def test_guest_cannot_read_inventory_and_topology_surfaces(
     for path in ("/api/usage/summary", "/api/reports", "/api/request-logs", "/api/models"):
         response = await async_client.get(path)
         assert response.status_code == 200, (path, response.text)
+
+
+@pytest.mark.asyncio
+async def test_activity_signals_and_alternate_price(
+    app_instance: FastAPI, async_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.core.usage.pricing import ModelPrice
+    from app.modules.dashboard import api as dashboard_api
+    from app.modules.proxy.route_activity import record_route_frame
+
+    _use_principal(app_instance, monkeypatch, _principal_without(Permission.ACCOUNTS_WRITE))
+    for effort in ("medium", "ultra"):
+        record_route_frame("test-private-id", "test-route-model", "response.reasoning_summary_text.delta", effort)
+    response = await async_client.get("/api/dashboard/activity/signals")
+    assert response.status_code == 200
+    signals = [item for item in response.json() if item["model"] == "test-route-model"]
+    assert signals and all(item["accountId"] is None for item in signals)
+    assert signals[-1]["kind"] == "reasoning"
+    assert {item["reasoningEffort"] for item in signals} == {"medium", "ultra"}
+
+    monkeypatch.setattr(dashboard_api, "get_active_prices", lambda: {"comparison": ModelPrice(2, 10, 1)})
+    response = await async_client.get("/api/dashboard/activity/quotes", params={
+        "requested_at": "2026-01-05T00:00:00Z", "input_tokens": 1000, "cached_tokens": 200, "output_tokens": 100,
+    })
+    assert response.status_code == 200
+    assert response.json()["comparison"] == pytest.approx(0.0028)

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import json
 import logging
 from collections import Counter
@@ -100,6 +101,136 @@ async def _import_account(async_client, account_id: str, email: str) -> str:
     response = await async_client.post("/api/accounts/import", files=files)
     assert response.status_code == 200
     return generate_unique_account_id(account_id, email)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("auth_enabled", [False, True])
+async def test_scoped_responses_discovery_and_auth(async_client, auth_enabled):
+    assert (await async_client.put("/api/settings", json={"apiKeyAuthEnabled": auth_enabled})).is_success
+    for route in ("/v1/scoped/responses", "/v1/scoped/responses/"):
+        discovery = await async_client.get(route)
+        assert discovery.is_success and discovery.json() == {"accountScopeVersion": 1}
+        for headers in ({}, {"authorization": "Bearer invalid"}):
+            result = await async_client.post(route, headers=headers, json={"model": "gpt-5.1", "input": "test"})
+            assert result.status_code == 401
+            assert "error" in result.json()
+
+
+@pytest.mark.asyncio
+async def test_scoped_responses_exact_pool_and_stateless_shape(async_client, monkeypatch):
+    route = "/v1/scoped/responses"
+    model = "gpt-6.2-sol"
+    payload = {"model": model, "input": "review"}
+    ids = [await _import_account(async_client, name, f"{name}@example.com") for name in ("second", "first")]
+    digest = hashlib.sha256("\n".join(sorted(ids)).encode()).hexdigest()
+    key_response = await async_client.post("/api/api-keys", json={"name": "Review", "assignedAccountIds": ids})
+    assert key_response.is_success
+    key = key_response.json()
+    auth = ("authorization", f"Bearer {key['key']}")
+    header = ("x-xm-account-pool", digest)
+
+    async def unexpected_dispatch(*args, **kwargs):
+        pytest.fail("Invalid review reached the subscription collector")
+
+    monkeypatch.setattr(proxy_api_module, "_collect_responses", unexpected_dispatch)
+    for pool_headers in ([], [("x-xm-account-pool", "0" * 64)], [header, header]):
+        denied = await async_client.post(route, json=payload, headers=[auth, *pool_headers])
+        assert denied.status_code == 409 and denied.json()["error"]["code"] == "account_scope_mismatch"
+    for extras in (
+        {"previous_response_id": "resp_outside"},
+        {"conversation": "conv_outside"},
+        {"prompt_cache_key": "shared"},
+        {"input": [{"type": "input_file", "file_id": "file-123"}]},
+        {"tools": [{"type": "web_search"}]},
+        {"stream": True},
+        {"store": True},
+    ):
+        denied = await async_client.post(route, json={**payload, **extras}, headers=[auth, header])
+        assert denied.status_code in (400, 422)
+    ordinary = await async_client.post("/api/api-keys", json={"name": "ordinary"})
+    assert ordinary.is_success
+    denied = await async_client.post(
+        route, json=payload, headers=[("authorization", f"Bearer {ordinary.json()['key']}"), header]
+    )
+    assert denied.status_code == 409
+    assert (await async_client.patch(f"/api/api-keys/{key['id']}", json={"assignedAccountIds": ids[:1]})).is_success
+    assert (await async_client.post(route, json=payload, headers=[auth, header])).status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_scoped_responses_balance_subscriptions_and_log_usage(async_client, monkeypatch):
+    route = "/v1/scoped/responses"
+    model = "gpt-6.2-sol"
+    assert (await async_client.put("/api/settings", json={"routingStrategy": "capacity_weighted"})).is_success
+    await _import_account(async_client, "outside", "outside@example.com")
+    ids = [await _import_account(async_client, name, f"{name}@example.com") for name in ("selected-b", "selected-a")]
+    key_response = await async_client.post(
+        "/api/api-keys",
+        json={"name": "XM", "assignedAccountIds": ids, "enforcedReasoningEffort": "medium", "allowedModels": [model]},
+    )
+    assert key_response.is_success
+    key = key_response.json()
+    digest = hashlib.sha256("\n".join(sorted(ids)).encode()).hexdigest()
+    headers = {"authorization": f"Bearer {key['key']}", "x-xm-account-pool": digest, "session_id": "outside"}
+    seen = []
+
+    async def unexpected_source(*args, **kwargs):
+        pytest.fail("Subscription-only review reached model source selection")
+
+    async def fake_stream(payload, headers, access_token, account_id, **kwargs):
+        assert payload.reasoning.effort == "medium"
+        assert "tools" not in payload.to_payload()
+        assert not any(k.lower() in {"session_id", "x-xm-account-pool", "authorization"} for k in headers)
+        seen.append(account_id)
+        yield _sse_event(
+            {
+                "type": "response.completed",
+                "response": {
+                    "id": f"resp_review_{len(seen)}",
+                    "object": "response",
+                    "status": "completed",
+                    "output": [],
+                    "usage": {"input_tokens": 8, "output_tokens": 2, "total_tokens": 10},
+                },
+            }
+        )
+
+    monkeypatch.setattr(proxy_api_module, "_select_responses_model_source_with_continuity", unexpected_source)
+    monkeypatch.setattr(proxy_module, "core_stream_responses", fake_stream)
+    payload = {
+        "model": model,
+        "input": "{}",
+        "instructions": "Review",
+        "stream": False,
+        "store": False,
+        "tools": [],
+        "reasoning": {"effort": "medium"},
+        "text": {
+            "format": {
+                "type": "json_schema",
+                "name": "review",
+                "strict": True,
+                "schema": {"type": "object", "properties": {}, "required": [], "additionalProperties": False},
+            }
+        },
+    }
+    denied_model = await async_client.post(route, headers=headers, json={**payload, "model": "gpt-5.1"})
+    assert denied_model.status_code == 403
+    response = await async_client.post(route, headers=headers, json=payload)
+    assert response.status_code == 200, response.text
+    assert response.json()["status"] == "completed" and response.json()["usage"]["total_tokens"] == 10
+    assert len(seen) == 1 and seen[0] in {"selected-a", "selected-b"}
+    async with SessionLocal() as session:
+        log = (await session.scalars(select(RequestLog).where(RequestLog.api_key_id == key["id"]))).one()
+        assert log.account_id in ids and (log.input_tokens, log.output_tokens) == (8, 2)
+    assert (await async_client.post(f"/api/accounts/{log.account_id}/pause")).is_success
+    other = await async_client.post(route, headers=headers, json=payload)
+    assert other.status_code == 200 and set(seen) == {"selected-a", "selected-b"}
+    remaining_id = next(account_id for account_id in ids if account_id != log.account_id)
+    assert (await async_client.post(f"/api/accounts/{remaining_id}/pause")).is_success
+    empty_pool = await async_client.post(route, headers=headers, json=payload)
+    assert empty_pool.status_code >= 400
+    assert len(seen) == 2
 
 
 async def _create_realtime_api_key(async_client, name: str) -> tuple[dict[str, str], ApiKeyData]:

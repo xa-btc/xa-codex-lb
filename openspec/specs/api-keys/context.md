@@ -37,3 +37,7 @@ serialized output and not inside a string literal that the length shortcuts
 (`instructions` >= 8192 chars, or a single chunk that alone covers the
 remaining budget) prove the cap without encoding. Surrogates skipped that way
 yield the 8192 cap like any other large payload.
+
+## GPT-6.2 and GPT-6.1 Terra cost estimates
+
+The November 24, 2026 bundled catalog includes GPT-6.2 Astra, GPT-6.2 Sol, and GPT-6.1 Terra. Cost estimates use uncached input, cache reads, and output. Standard and Fast/Priority use the full-request long-context rates above 272,000 total input tokens. Terra also has published Flex rates. GPT-6.2 Ultrafast costs three times Standard until midnight Pacific on March 1, 2027, when it changes to six times Standard. Request logs use the request timestamp, and cost-based API key reservations use their creation time for settlement. [OpenAI API pricing](https://developers.openai.com/api/docs/pricing)

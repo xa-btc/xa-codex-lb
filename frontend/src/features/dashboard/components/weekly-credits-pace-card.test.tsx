@@ -43,8 +43,8 @@ describe("WeeklyCreditsPaceCard", () => {
     expect(screen.getByText("Used now")).toBeInTheDocument();
     expect(screen.getByText("Scheduled by now")).toBeInTheDocument();
     expect(screen.getByText("Pace gap")).toBeInTheDocument();
-    expect(screen.getByText("50%")).toBeInTheDocument();
-    expect(screen.getByText("14%")).toBeInTheDocument();
+    expect(screen.getByText("50.00%")).toBeInTheDocument();
+    expect(screen.getByText("14.00%")).toBeInTheDocument();
     expect(screen.getByText("24% over planned usage")).toBeInTheDocument();
     expect(screen.getByText("Recommendations")).toBeInTheDocument();
     expect(screen.getByText("Pause")).toBeInTheDocument();
@@ -215,7 +215,7 @@ describe("WeeklyCreditsPaceCard runway layout", () => {
 
     const verdict = screen.getByTestId("weekly-runway-verdict");
     expect(verdict).toHaveTextContent("Safe");
-    expect(screen.getByText("42%")).toBeInTheDocument();
+    expect(screen.getByText("42.00%")).toBeInTheDocument();
     expect(screen.getByText("420K credits left")).toBeInTheDocument();
     expect(screen.getByText("runs out in ~2d 22h")).toBeInTheDocument();
     expect(screen.getByText("next reset in 1d 2h · returns ~100.8K credits")).toBeInTheDocument();
@@ -264,7 +264,7 @@ describe("WeeklyCreditsPaceCard runway layout", () => {
     expect(verdict.className).toContain("red");
     expect(screen.getByText("relief in 1d 2h — arrives after depletion")).toBeInTheDocument();
     expect(screen.queryByText("next reset in 1d 2h · returns ~100.8K credits")).not.toBeInTheDocument();
-    expect(screen.getByText("8.0%")).toBeInTheDocument();
+    expect(screen.getByText("8.00%")).toBeInTheDocument();
   });
 
   it("shows throttle guidance before add-capacity when runs dry", () => {

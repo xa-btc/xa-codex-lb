@@ -87,6 +87,7 @@ SETTING_TIERS: Final[dict[str, Tier]] = {
     "conversation_archive_enabled": "T3",
     "conversation_archive_dir": "T1",
     "conversation_archive_queue_max_bytes": "T1",
+    "images_host_model": "T1",
     "model_registry_client_version": "T1",
     "model_registry_snapshot_max_age_seconds": "T1",
     "model_context_window_overrides": "T3",

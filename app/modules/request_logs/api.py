@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
@@ -13,6 +13,7 @@ from app.core.auth.dependencies import (
 )
 from app.core.utils.time import to_utc_naive, utcnow
 from app.dependencies import RequestLogsContext, get_request_logs_context
+from app.modules.dashboard.cli_effort import display_efforts
 from app.modules.dashboard.timeframes import (
     resolve_conversation_timeframe,
     resolve_request_log_timeframe,
@@ -73,6 +74,7 @@ def _resolve_request_log_since(
 
 @router.get("", response_model=RequestLogsResponse)
 async def list_request_logs(
+    activity_display: bool = Query(False, alias="activityDisplay"),
     limit: int = Query(50, ge=1, le=1000),
     offset: int = Query(0, ge=0),
     search: str | None = Query(default=None),
@@ -116,8 +118,18 @@ async def list_request_logs(
         include_account_identity=principal.has(Permission.ACCOUNTS_WRITE),
         include_api_key_identity=principal.has(Permission.API_KEYS_READ),
     )
+    rows = page.requests
+    if activity_display and principal.has(Permission.CONVERSATIONS_READ):
+        efforts = await display_efforts([
+            (row.conversation_id, row.model, row.reasoning_effort, to_utc_naive(row.requested_at).replace(tzinfo=UTC).timestamp())
+            for row in rows
+        ])
+        rows = [
+            row.model_copy(update={"reasoning_effort": effort}) if row.reasoning_effort != effort else row
+            for row, effort in zip(rows, efforts, strict=True)
+        ]
     return RequestLogsResponse(
-        requests=page.requests,
+        requests=rows,
         total=page.total,
         has_more=page.has_more,
         conversation=page.conversation,

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 import pytest
 
 from app.core.openai.models import ResponseUsage, ResponseUsageDetails
@@ -17,6 +19,76 @@ from app.core.usage.pricing import (
 )
 
 pytestmark = pytest.mark.unit
+
+
+@pytest.mark.parametrize("model", ["gpt-6.1-sol", "GPT-6.1-SOL", "gpt-6.1-sol-2026-09-30"])
+def test_sol_6_1_alias_cost_is_included_in_summary(model: str) -> None:
+    summary = calculate_costs([CostItem(model=model, usage=UsageTokens(200_000, 10_000, 100_000))])
+    assert summary.total_usd_7d == pytest.approx(0.31)
+    assert len(summary.by_model) == 1
+    assert summary.by_model[0].model == "gpt-6.1-sol"
+    assert summary.by_model[0].usd == pytest.approx(0.31)
+
+
+@pytest.mark.parametrize("tier,multiplier", [(None, 1), ("default", 1), ("flex", 0.5), ("priority", 2), ("fast", 2)])
+@pytest.mark.parametrize(
+    "input_tokens,expected",
+    [(200_000, 0.31), (272_000, 0.454), (272_001, 0.858004), (300_000, 0.97)],
+)
+def test_sol_6_1_cost_context_boundary_and_tiers(
+    tier: str | None, multiplier: float, input_tokens: int, expected: float
+) -> None:
+    resolved = get_pricing_for_model("gpt-6.1-sol")
+    assert resolved is not None
+    _, price = resolved
+    # The context threshold counts cached input as part of total input.
+    cost = calculate_cost_from_usage(UsageTokens(input_tokens, 10_000, 100_000), price, service_tier=tier)
+    assert cost == pytest.approx(expected * multiplier)
+
+
+@pytest.mark.parametrize("tier,multiplier", [(" DEFAULT ", 1), (" FLEX ", 0.5), (" PRIORITY ", 2), (" FAST ", 2)])
+def test_sol_6_1_cost_breakdown_from_response_usage(tier: str, multiplier: float) -> None:
+    resolved = get_pricing_for_model("gpt-6.1-sol")
+    assert resolved is not None
+    _, price = resolved
+    usage = ResponseUsage(
+        input_tokens=1_000,
+        output_tokens=500,
+        input_tokens_details=ResponseUsageDetails(cached_tokens=200),
+    )
+
+    breakdown = calculate_cost_breakdown_from_usage(usage, price, service_tier=tier)
+
+    assert breakdown is not None
+    assert breakdown.input_usd == pytest.approx(0.0016 * multiplier)
+    assert breakdown.cached_input_usd == pytest.approx(0.00002 * multiplier)
+    assert breakdown.output_usd == pytest.approx(0.005 * multiplier)
+    assert breakdown.total_usd == pytest.approx(0.00662 * multiplier)
+
+
+@pytest.mark.parametrize("model", ["gpt-6-astra", "GPT-6-ASTRA", "gpt-6-astra-2026-09-03"])
+def test_astra_alias_cost_is_included_in_summary(model: str) -> None:
+    summary = calculate_costs([CostItem(model=model, usage=UsageTokens(200_000, 10_000, 100_000))])
+    assert summary.total_usd_7d == pytest.approx(1.6)
+    assert len(summary.by_model) == 1
+    assert summary.by_model[0].model == "gpt-6-astra"
+    assert summary.by_model[0].usd == pytest.approx(1.6)
+
+
+@pytest.mark.parametrize("tier,multiplier", [(None, 1), ("default", 1), ("flex", 0.5), ("priority", 2), ("fast", 2)])
+@pytest.mark.parametrize(
+    "input_tokens,expected",
+    [(272_000, 2.32), (272_001, 4.39002), (300_000, 4.95)],
+)
+def test_astra_cost_context_boundary_and_tiers(
+    tier: str | None, multiplier: float, input_tokens: int, expected: float
+) -> None:
+    resolved = get_pricing_for_model("gpt-6-astra")
+    assert resolved is not None
+    _, price = resolved
+    # 100K cached input and 10K output; the threshold includes cached input.
+    cost = calculate_cost_from_usage(UsageTokens(input_tokens, 10_000, 100_000), price, service_tier=tier)
+    assert cost == pytest.approx(expected * multiplier)
 
 
 def test_resolve_model_alias_longest_match():
@@ -452,3 +524,44 @@ def test_calculate_costs_uses_service_tier():
     result = calculate_costs(items, DEFAULT_PRICING_MODELS, DEFAULT_MODEL_ALIASES)
 
     assert result.total_usd_7d == pytest.approx(35.0)
+
+
+@pytest.mark.parametrize(
+    "model,standard_input,cached_input,standard_output",
+    [
+        ("GPT-6.2-ASTRA-2026-11-24", 8, 0.4, 40),
+        ("gpt-6.2-sol", 2, 0.1, 10),
+        ("gpt-6.1-terra", 1, 0.05, 5),
+    ],
+)
+@pytest.mark.parametrize("tokens,long_context", [(272_000, False), (272_001, True)])
+@pytest.mark.parametrize("tier,multiplier", [("default", 1), ("fast", 2), ("priority", 2)])
+def test_latest_published_rates(
+    model, standard_input, cached_input, standard_output, tokens, long_context, tier, multiplier
+):
+    resolved = get_pricing_for_model(model)
+    assert resolved is not None
+    _, price = resolved
+    breakdown = calculate_cost_breakdown_from_usage(UsageTokens(tokens, 10_000, 200_000), price, service_tier=tier)
+    assert breakdown is not None
+    assert breakdown.input_usd == pytest.approx(
+        (tokens - 200_000) / 1e6 * standard_input * multiplier * (2 if long_context else 1)
+    )
+    assert breakdown.cached_input_usd == pytest.approx(0.2 * cached_input * multiplier * (2 if long_context else 1))
+    assert breakdown.output_usd == pytest.approx(0.01 * standard_output * multiplier * (1.5 if long_context else 1))
+
+
+@pytest.mark.parametrize("model,standard", [("gpt-6.2-astra", 2.36), ("GPT-6.2-SOL-2026-11-24", 0.59)])
+@pytest.mark.parametrize(
+    "requested_at,multiplier",
+    [(datetime(2027, 3, 1, 7, 59, 59), 3), (datetime(2027, 3, 1, 8, tzinfo=timezone.utc), 6)],
+)
+def test_ultrafast_uses_request_date_across_pacific_midnight(model, standard, requested_at, multiplier):
+    item = CostItem(model, UsageTokens(300_000, 10_000, 200_000), "ultrafast", requested_at)
+    assert calculate_costs([item]).total_usd_7d == pytest.approx(standard * multiplier)
+
+
+@pytest.mark.parametrize("model,expected", [("gpt-6-astra", 18.9), ("gpt-6.1-sol", 3.54)])
+def test_existing_ultrafast_models_keep_list_rates(model, expected):
+    item = CostItem(model, UsageTokens(300_000, 10_000, 200_000), "ultrafast")
+    assert calculate_costs([item]).total_usd_7d == pytest.approx(expected)

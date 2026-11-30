@@ -7,6 +7,7 @@ from starlette.datastructures import Headers
 from starlette.requests import HTTPConnection
 
 from app.core.config.settings import get_settings
+from app.core.connection_owner import LoggedClientIP
 from app.core.socket_peer import raw_socket_peer_host
 
 _LOCAL_HOSTS = {
@@ -401,12 +402,14 @@ def _trusted_proxy_networks() -> tuple[IPv4Network | IPv6Network, ...]:
 def resolve_request_client_host(request: HTTPConnection) -> str | None:
     settings = get_settings()
     socket_ip = request.client.host if request.client else None
-    return resolve_connection_client_ip(
+    client_ip = resolve_connection_client_ip(
         request.headers,
         socket_ip,
         trust_proxy_headers=settings.firewall_trust_proxy_headers,
         trusted_proxy_networks=_trusted_proxy_networks(),
     )
+    owner = request.scope.get("codex_lb_connection_owner")
+    return LoggedClientIP(client_ip, owner) if client_ip and owner else client_ip
 
 
 def _is_test_server_request(request: HTTPConnection) -> bool:

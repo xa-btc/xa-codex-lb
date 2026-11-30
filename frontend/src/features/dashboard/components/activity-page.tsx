@@ -37,6 +37,16 @@ export default function ActivityPage() {
     const account = canReadAccounts ? accounts.data?.accounts.find((item) => item.accountId === id) : null;
     return account?.displayName || account?.email || id;
   }
+  function clientLabel(row: RequestLog) {
+    const group = row.useragentGroup?.trim();
+    switch (group?.toLowerCase()) {
+      case "codex-cli":
+      case "codex_cli_rs":
+      case "codex-tui": return "Codex CLI";
+      case "codex_vscode": return t("activity.vscode");
+      default: return group || t("activity.unknownClient");
+    }
+  }
   return (
     <section className="mx-auto w-full min-w-0 max-w-6xl space-y-6">
       <h1 className="text-2xl font-semibold tracking-tight">{t("activity.title")}</h1>
@@ -46,6 +56,8 @@ export default function ActivityPage() {
         <div className="flex flex-wrap items-center justify-between gap-2 p-4">
           <div><h2 className="font-semibold">{t("activity.inspect")}</h2>
             <p className="mt-1 break-all font-mono text-sm"><span className={privateMode && selected.accountId ? "privacy-blur" : undefined}>{accountLabel(selected.accountId)}</span> → {selected.model}</p>
+            <p className="mt-1 text-sm">{clientLabel(selected)} · {t(`activity.kind.${selected.requestKind}`)}</p>
+            {selected.connectionOwner && <p className="mt-1 text-xs">{t("activity.connectionOwner")} · <span className={privateMode ? "privacy-blur" : undefined}>{selected.connectionOwner}</span></p>}
             <p className="mt-1 text-xs text-muted-foreground">{[selected.transport, selected.upstreamTransport, selected.upstreamProxyRouteMode, selected.upstreamProxyFallbackUsed && t("activity.fallback"), selected.status].filter(Boolean).join(" · ")}</p>
           </div>
           <select aria-label={t("activity.inspect")} className="max-w-full rounded border bg-background p-2 text-xs" value={selection && rows.some(r => requestKey(r) === selection) ? selection : ""} onChange={e => setSelection(e.target.value)}>
@@ -62,12 +74,13 @@ export default function ActivityPage() {
           <div className="overflow-x-auto rounded-xl border">
             <table className="w-full text-left text-sm">
               <thead className="bg-muted/50 text-xs text-muted-foreground"><tr>
-                {["time", "account", "model", "effort", "tokens", "usedTokens", "recordedPrice", "status"].map((key) => <th key={key} className="whitespace-nowrap px-4 py-3">{t(`activity.${key}`)}</th>)}
+                {["time", "account", "client", "model", "effort", "tokens", "usedTokens", "recordedPrice", "status"].map((key) => <th key={key} className="whitespace-nowrap px-4 py-3">{t(`activity.${key}`)}</th>)}
               </tr></thead>
               <tbody>{history.data.requests.map(row => (
                 <tr key={requestKey(row)} className="border-t">
                   <td className="whitespace-nowrap px-4 py-3">{new Date(row.requestedAt).toLocaleString(i18n.language)}</td>
                   <td className="max-w-56 break-all px-4"><span className={privateMode && row.accountId ? "privacy-blur" : undefined}>{accountLabel(row.accountId)}</span></td>
+                  <td className="max-w-56 break-words px-4">{clientLabel(row)}</td>
                   <td className="px-4 font-medium">{row.model}</td>
                   <td className="px-4">{row.reasoningEffort ?? "—"}</td>
                   <td className="px-4 tabular-nums">{row.reasoningTokens?.toLocaleString(i18n.language) ?? "—"}</td>

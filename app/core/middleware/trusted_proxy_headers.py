@@ -8,6 +8,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app.core.config.settings import get_settings
+from app.core.connection_owner import capture_connection_owner
 from app.core.socket_peer import _capture_raw_socket_peer
 
 _UvicornASGIApp: TypeAlias = Callable[..., Awaitable[None]]
@@ -29,6 +30,7 @@ class TrustedProxyHeadersMiddleware:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] in {"http", "websocket"}:
             _capture_raw_socket_peer(scope)
+            await capture_connection_owner(scope)
         await self._proxy_headers(scope, receive, send)
 
 

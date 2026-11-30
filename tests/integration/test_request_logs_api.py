@@ -6,6 +6,7 @@ import pytest
 
 from app.core.auth.dashboard_access import guest_principal
 from app.core.auth.dependencies import validate_dashboard_session
+from app.core.connection_owner import LoggedClientIP
 from app.core.crypto import TokenEncryptor
 from app.core.utils.time import utcnow
 from app.db.models import Account, AccountStatus, ApiKey, ModelSource, RequestLog
@@ -327,7 +328,7 @@ async def test_request_logs_api_redacts_sensitive_metadata_for_guest_and_preserv
             error_code=None,
             useragent="codex-cli/1.2.3 runtime/node",
             useragent_group="codex-cli",
-            client_ip="203.0.113.17",
+            client_ip=LoggedClientIP("203.0.113.17", "proxy.exe (PID 1234)"),
         )
 
     app_instance.dependency_overrides[validate_dashboard_session] = guest_principal
@@ -343,6 +344,7 @@ async def test_request_logs_api_redacts_sensitive_metadata_for_guest_and_preserv
     assert guest_entry["conversationId"] is None
     assert guest_entry["useragent"] is None
     assert guest_entry["clientIp"] is None
+    assert guest_entry["connectionOwner"] is None
     assert guest_entry["useragentGroup"] == "codex-cli"
     assert guest_entry["model"] == "gpt-5.1"
     assert guest_entry["status"] == "ok"
@@ -356,6 +358,7 @@ async def test_request_logs_api_redacts_sensitive_metadata_for_guest_and_preserv
     assert admin_entry["conversationId"] == "conversation_guest_hidden"
     assert admin_entry["useragent"] == "codex-cli/1.2.3 runtime/node"
     assert admin_entry["clientIp"] == "203.0.113.17"
+    assert admin_entry["connectionOwner"] == "proxy.exe (PID 1234)"
 
 
 @pytest.mark.asyncio

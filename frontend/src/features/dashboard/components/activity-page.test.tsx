@@ -38,6 +38,23 @@ it("drives the visual from current leases and shows recorded reasoning separatel
   expect(await screen.findByText("$0.0027")).toBeVisible();
 });
 
+it("shows the client independently of the account, request kind and socket owner", async () => {
+  server.use(
+    http.get("/api/dashboard/activity", () => HttpResponse.json([])),
+    http.get("/api/request-logs", () => HttpResponse.json(createRequestLogsResponse([
+      createRequestLogEntry({ accountId: null, useragentGroup: "codex_vscode", requestKind: "prewarm", connectionOwner: "helper.exe (PID 42)" }),
+      ...["codex-tui", "opencode", null].map((useragentGroup, i) => createRequestLogEntry({ requestId: String(i), useragentGroup })),
+    ], 4, false))),
+  );
+  renderWithProviders(<ActivityPage />);
+  expect(await screen.findByRole("cell", { name: "VS Code extension" })).toBeVisible();
+  expect(screen.getByRole("cell", { name: "Codex CLI" })).toBeVisible();
+  expect(screen.getByRole("cell", { name: "opencode" })).toBeVisible();
+  expect(screen.getByRole("cell", { name: "Unknown client" })).toBeVisible();
+  expect(screen.getByText("VS Code extension · Prewarm")).toBeVisible();
+  expect(screen.getByText("helper.exe (PID 42)")).toBeVisible();
+});
+
 it("distinguishes a failed snapshot from an idle router", async () => {
   server.use(http.get("/api/dashboard/activity", () => new HttpResponse(null, { status: 503 })));
   renderWithProviders(<ActivityPage />);

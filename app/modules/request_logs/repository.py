@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, make_transient_to_detached
 from sqlalchemy.sql.elements import ColumnElement
 
+from app.core.connection_owner import LoggedClientIP
 from app.core.usage.logs import (
     CANCELLED_STATUS,
     CLIENT_DISCONNECT_ERROR_CODE,
@@ -1084,6 +1085,7 @@ class RequestLogsRepository:
                 useragent_group=resolved_useragent_group,
                 conversation_id=resolved_conversation_id,
                 client_ip=resolved_client_ip,
+                connection_owner=client_ip.connection_owner if isinstance(client_ip, LoggedClientIP) else None,
                 service_tier=service_tier,
                 requested_service_tier=requested_service_tier,
                 actual_service_tier=actual_service_tier,

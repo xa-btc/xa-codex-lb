@@ -3026,3 +3026,24 @@ def test_stable_diff_repr_drops_object_and_function_addresses() -> None:
     assert repr(first) != repr(second)
     assert _stable_diff_repr(first) == _stable_diff_repr(second)
     assert " at 0x" not in _stable_diff_repr(first)
+
+
+def test_request_connection_owner_migration_roundtrip(tmp_path: Path) -> None:
+    url = _db_url(tmp_path / "owner.db")
+    parent = "20260918_000000_merge_scim_and_overflow_heads"
+    target = "20261129_000000_request_connection_owner"
+    run_upgrade(url, parent, bootstrap_legacy=False)
+    engine = create_engine(to_sync_database_url(url))
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("INSERT INTO request_logs (request_id, model, status) VALUES ('old','m','success')"))
+        for _ in range(2):
+            run_upgrade(url, target, bootstrap_legacy=False)
+            with engine.connect() as conn:
+                assert conn.execute(text("SELECT connection_owner FROM request_logs WHERE request_id='old'")).one() == (
+                    None,
+                )
+            command.downgrade(_build_alembic_config(url), parent)
+            assert "connection_owner" not in {c["name"] for c in inspect(engine).get_columns("request_logs")}
+    finally:
+        engine.dispose()

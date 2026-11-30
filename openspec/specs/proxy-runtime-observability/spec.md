@@ -3,7 +3,9 @@
 ## Purpose
 
 Define proxy observability contracts so runtime failures, routing decisions, and admission rejections remain diagnosable.
+
 ## Requirements
+
 ### Requirement: Proxy 4xx/5xx responses are logged with error detail
 When the proxy returns a 4xx or 5xx response for a proxied request, the system MUST log the request id, method, path, status code, error code, and error message to the console. For local admission rejections, the log MUST also include the rejection stage or lane.
 
@@ -1390,3 +1392,17 @@ The system MUST provide a single migration head when the published affinity hist
 - **WHEN** only the merge revision is downgraded and then upgraded again
 - **THEN** both parent histories MUST remain applied and all schema and data MUST be preserved
 - **AND** the earlier credential projection MUST NOT run again
+
+### Requirement: Routing activity caller attribution
+
+Routing activity SHALL display the client group for historical and new requests and the request kind for the inspected route. For Windows loopback proxy requests with an identifiable TCP peer, the log SHALL record the connection owner's executable basename and PID and expose them only to viewers authorized for sensitive request metadata.
+
+#### Scenario: Editor prewarm
+
+- **WHEN** an operator inspects a prewarm reporting the Codex VS Code client
+- **THEN** the route identifies the VS Code extension and the prewarm
+
+#### Scenario: Incomplete evidence
+
+- **WHEN** either the client group or connection owner is unavailable
+- **THEN** the dashboard leaves the missing identity unknown independently of the available identity

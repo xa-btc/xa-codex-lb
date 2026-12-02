@@ -72,8 +72,14 @@ def test_backend_spec_bundles_offline_pricing_snapshot() -> None:
     assert {"gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra"} <= catalog["models"].keys()
 
 
-def test_icon_generator_has_all_windows_icon_sizes_and_lb_letters() -> None:
-    source = (XA_APP / "tools" / "make_icon.ps1").read_text(encoding="utf-8")
-    assert "$sizes = 256, 128, 64, 48, 32, 24, 20, 16" in source
-    assert "DrawString('L'" in source
-    assert "DrawString('B'" in source
+def test_desktop_icon_contains_the_reviewed_frames() -> None:
+    import struct
+
+    icons = XA_APP / "assets/icons"
+    data = (icons / "windows/app.ico").read_bytes()
+    sizes = (16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128, 256)
+    assert struct.unpack_from("<HHH", data) == (0, 1, len(sizes))
+    for index, size in enumerate(sizes):
+        width, height, _, _, _, _, length, offset = struct.unpack_from("<BBBBHHII", data, 6 + index * 16)
+        assert (width or 256, height or 256) == (size, size)
+        assert data[offset:offset + length] == (icons / "frames" / f"{size}.png").read_bytes()

@@ -34,6 +34,9 @@ if(NOT EXISTS "${WEBVIEW2_STATIC_LOADER}")
   message(FATAL_ERROR "The x64 static WebView2 loader was not found: ${WEBVIEW2_STATIC_LOADER}")
 endif()
 
+set(XA_WINDOWS_ICON "${CMAKE_CURRENT_SOURCE_DIR}/assets/icons/windows/app.ico")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${XA_WINDOWS_ICON}")
+file(SHA256 "${XA_WINDOWS_ICON}" XA_ICON_SHA256)
 configure_file(resources/codex-lb.rc codex-lb.rc @ONLY)
 configure_file(resources/app.manifest app.manifest @ONLY)
 
@@ -42,6 +45,13 @@ add_executable(codex_lb_native WIN32
   "${CMAKE_CURRENT_BINARY_DIR}/codex-lb.rc"
   "${CMAKE_CURRENT_BINARY_DIR}/app.manifest"
 )
+if(CMAKE_HOST_WIN32)
+    add_custom_command(TARGET codex_lb_native POST_BUILD
+        COMMAND powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass
+            -File "${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_windows_icon.ps1"
+            -Executable "$<TARGET_FILE:codex_lb_native>" -Icon "${XA_WINDOWS_ICON}"
+        VERBATIM)
+endif()
 
 set_target_properties(codex_lb_native PROPERTIES
   OUTPUT_NAME "Codex LB"

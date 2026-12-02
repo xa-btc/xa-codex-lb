@@ -1,0 +1,24 @@
+# Windows application icon inputs
+!/assets/
+!/assets/icons/
+/assets/icons/*
+!/assets/icons/frames/
+/assets/icons/frames/*
+!/assets/icons/frames/16.png
+!/assets/icons/frames/20.png
+!/assets/icons/frames/24.png
+!/assets/icons/frames/30.png
+!/assets/icons/frames/32.png
+!/assets/icons/frames/36.png
+!/assets/icons/frames/40.png
+!/assets/icons/frames/48.png
+!/assets/icons/frames/60.png
+!/assets/icons/frames/64.png
+!/assets/icons/frames/72.png
+!/assets/icons/frames/80.png
+!/assets/icons/frames/96.png
+!/assets/icons/frames/128.png
+!/assets/icons/frames/256.png
+!/assets/icons/windows/
+/assets/icons/windows/*
+!/assets/icons/windows/app.ico

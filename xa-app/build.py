@@ -284,7 +284,7 @@ def _snapshot_sources() -> Path:
         source = XA_APP_DIR / name
         if source.exists():
             shutil.copy2(source, snapshot / name)
-    for directory in ("include", "resources", "src", "tests", "tools"):
+    for directory in ("assets/icons", "include", "resources", "src", "tests", "tools"):
         source = XA_APP_DIR / directory
         if source.is_dir():
             shutil.copytree(source, snapshot / directory)
@@ -394,7 +394,7 @@ def _generate_icon(tools: dict[str, Path]) -> None:
             XA_APP_DIR / "tools" / "make_icon.ps1",
         )
     )
-    icon = XA_APP_DIR / "resources" / "codex-lb.ico"
+    icon = XA_APP_DIR / "assets/icons/windows/app.ico"
     if not icon.is_file() or icon.stat().st_size < 1024:
         raise BuildError("The icon generator did not produce a valid multi-resolution icon.")
 

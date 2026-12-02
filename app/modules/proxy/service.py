@@ -943,7 +943,7 @@ class ProxyService(
         self._repo_factory = repo_factory
         self._clock, self._scheduler = clock, scheduler
         self._encryptor = TokenEncryptor()
-        self._load_balancer = LoadBalancer(repo_factory, encryptor=self._encryptor, clock=clock)
+        self._load_balancer = LoadBalancer(repo_factory, encryptor=self._encryptor, clock=clock, scheduler=scheduler)
         self._capability_router = CapabilityRouter(repo_factory)
         self._live_websocket_connector = live_websocket_connector
         self._ring_membership = RingMembershipService(SessionLocal)

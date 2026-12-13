@@ -9,11 +9,6 @@ Weekly-first routing SHALL prioritize eligible accounts with the highest reporte
 - **WHEN** a movable request has a previous account at zero and another eligible account reports remaining subscription quota
 - **THEN** selection routes the request to the account with subscription quota.
 
-#### Scenario: Account quota display
-
-- **WHEN** the dashboard or Activity account card has a known remaining quota percentage
-- **THEN** it displays two decimal places.
-
 #### Scenario: Purchased fallback
 
 - **WHEN** all eligible accounts have confirmed weekly exhaustion
@@ -31,6 +26,13 @@ Weekly-first routing SHALL prioritize eligible accounts with the highest reporte
 - **AND** missing or unusable weekly evidence SHALL continue to prevent purchased fallback, including for accounts outside the refresh bound
 - **AND** a timed-out refresh round SHALL prevent purchased fallback for the selection
 - **AND** this recovery round SHALL preserve account scope, ownership, and retry exclusions
+
+#### Scenario: A later monthly snapshot supersedes an earlier weekly observation
+
+- **GIVEN** the latest monthly-only quota observation comes from a later fetch than the last weekly observation in either storage slot
+- **WHEN** weekly-first selection would otherwise admit a purchased balance using the older weekly observation
+- **THEN** the weekly quota is unknown and goes through the bounded refresh before selection
+- **AND** another monthly-only refresh leaves purchased fallback unavailable
 
 #### Scenario: Retry excludes the funded account
 

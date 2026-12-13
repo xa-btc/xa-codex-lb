@@ -44,10 +44,8 @@ serialized output and not inside a string literal that the length shortcuts
 remaining budget) prove the cap without encoding. Surrogates skipped that way
 yield the 8192 cap like any other large payload.
 
-## GPT-6.2 and GPT-6.1 Terra cost estimates
+## Compact cleanup when persistence fails
 
-The November 24, 2026 bundled catalog includes GPT-6.2 Astra, GPT-6.2 Sol, and GPT-6.1 Terra. Cost estimates use uncached input, cache reads, and output. Standard and Fast/Priority use the full-request long-context rates above 272,000 total input tokens. Terra also has published Flex rates. GPT-6.2 Ultrafast costs three times Standard until midnight Pacific on March 1, 2027, when it changes to six times Standard. Request logs use the request timestamp, and cost-based API key reservations use their creation time for settlement. [OpenAI API pricing](https://developers.openai.com/api/docs/pricing)
+Compact keeps shielded settlement and immediate fail-safe release, including existing bounded SQLite contention retries. If both fail, no extra detached retry is retained: the durable reservation stays counted until existing stale reclamation can release it. The scheduler runs hourly with a six-hour idle cutoff and a 24-hour hard age ceiling. Quota can remain reserved for hours after a storage outage; the response remains `usage_settlement_failed`, release is unconfirmed and account-health writes remain suppressed.
 
-## GPT-6.3 Astra pricing
-
-[OpenAI’s model page](https://developers.openai.com/api/docs/models/gpt-6.3-astra) lists Standard rates of $8 input, $0.40 cached input, $10 cache writes and $40 output per million tokens. Above 272,000 input tokens these become $16, $0.80, $20 and $60 respectively. Fast doubles each rate. The usage record has one write count without a retention duration, so estimates use the 30-minute rate. A million 12-hour write tokens would cost twice the estimated write charge. Flex and Ultrafast are unsupported.
+For example, repeated compact requests that each encounter two failed cleanup writes leave accounted reservations, not an unbounded collection of sleeping retry tasks. The process drain observer reports registered process work, not unresolved durable rows or historical write success.

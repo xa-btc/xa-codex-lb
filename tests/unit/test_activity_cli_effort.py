@@ -23,7 +23,8 @@ def test_display_uses_matching_turn_and_model(tmp_path: Path) -> None:
         state.execute("INSERT INTO threads VALUES (?, ?)", ("thread", stored_path))
     with sqlite3.connect(tmp_path / "thread_history_1.sqlite") as history:
         history.execute(
-            "CREATE TABLE thread_turns(thread_id, turn_id, started_at, completed_at, rollout_byte_offset, rollout_end_byte_offset)"
+            "CREATE TABLE thread_turns(thread_id, turn_id, started_at, completed_at, "
+            "rollout_byte_offset, rollout_end_byte_offset)"
         )
         history.executemany(
             "INSERT INTO thread_turns VALUES (?, ?, ?, ?, ?, ?)",

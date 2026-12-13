@@ -6,4 +6,4 @@ Purchased credits are expensive and soft affinity can keep a subscription-exhaus
 
 ## What Changes
 
-Add a weekly-first routing strategy and display remaining account quota to two decimal places.
+Add a weekly-first routing strategy for movable requests and honor required owners on continuations.

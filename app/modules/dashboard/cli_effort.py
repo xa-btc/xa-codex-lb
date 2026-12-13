@@ -104,7 +104,8 @@ def _resolve(home: Path, samples: list[EffortSample]) -> list[str | None]:
                 if not thread:
                     continue
                 matches = history.execute(
-                    "SELECT turn_id, rollout_byte_offset, rollout_end_byte_offset FROM thread_turns WHERE thread_id=? AND started_at<=? "
+                    "SELECT turn_id, rollout_byte_offset, rollout_end_byte_offset FROM thread_turns "
+                    "WHERE thread_id=? AND started_at<=? "
                     "AND (completed_at IS NULL OR completed_at>=?) ORDER BY started_at DESC LIMIT 2",
                     (thread, int(timestamp), int(timestamp)),
                 ).fetchall()

@@ -1,27 +1,38 @@
+"""Usage-evidence normalization and weekly-first selection policy."""
+
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Collection
-from dataclasses import dataclass, field
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from math import isfinite
 
 from app.core import usage as usage_core
+from app.core.balancer import (
+    TRAFFIC_CLASS_FOREGROUND,
+    TRAFFIC_CLASS_OPPORTUNISTIC,
+    AccountState,
+    TrafficClass,
+    filter_opportunistic_candidates,
+    partition_admissible_states,
+)
 from app.core.clock import Scheduler
 from app.core.usage.refresh_policy import usage_freshness_horizon_seconds
 from app.core.utils.time import to_utc_naive
 from app.db.models import Account, AccountStatus, AdditionalUsageHistory, UsageHistory
+from app.modules.proxy._load_balancer.types import (
+    AccountConcurrencyCaps,
+    AccountLeaseKind,
+    filter_states_for_account_caps,
+)
 from app.modules.usage.mappers import usage_history_to_window_row
 from app.modules.usage.updater import UsageUpdater
 
 _WEEKLY_REFRESH_MAX_ACCOUNTS = 3
+_WEEKLY_REFRESH_WAIT_SECONDS = 0.75
 
-# Rows written by the same upstream fetch land within milliseconds of each
-# other; a sibling row only proves a *later* fetch (one that no longer
-# reported the stale window) when it is newer by more than this margin.
-_SIBLING_FETCH_MARGIN_SECONDS = 5.0
-
-_UsageWindowEntry = UsageHistory | AdditionalUsageHistory
+UsageWindowEntry = UsageHistory | AdditionalUsageHistory
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,56 +40,115 @@ class _NormalizedUsageInputs:
     primary_used: float | None
     primary_reset: int | None
     primary_window_minutes: int | None
-    effective_secondary_entry: _UsageWindowEntry | None
+    effective_secondary_entry: UsageWindowEntry | None
     secondary_used: float | None
     secondary_reset: int | None
 
 
 @dataclass(frozen=True, slots=True)
-class _WeeklyQuota:
+class WeeklyQuota:
     used: float | None
     short_window_full: bool
     purchased_available: bool
     latest_usage_at: datetime
 
 
-@dataclass(slots=True)
-class WeeklyQuotaRefresh:
-    scheduler: Scheduler
-    wait_seconds: float
-    unknown_ids: list[str] = field(default_factory=list, init=False)
-    _attempted: bool = field(default=False, init=False)
-    _timed_out: bool = field(default=False, init=False)
+StandardQuotaWindows = dict[str, tuple[UsageHistory | None, UsageHistory | None]]
 
-    async def refresh(self) -> bool:
-        if self._attempted or not self.unknown_ids:
-            return False
-        self._attempted = True
 
-        requests = []
-        for account_id in self.unknown_ids:
-            request = UsageUpdater.request_refresh(account_id, join_inflight=True)
-            if request is None:
-                continue
-            requests.append(request)
-            if len(requests) == _WEEKLY_REFRESH_MAX_ACCOUNTS:
-                break
+def effective_standard_windows(
+    *,
+    accounts: Iterable[Account],
+    standard_windows: StandardQuotaWindows,
+    latest_primary: Mapping[str, UsageWindowEntry],
+    latest_secondary: Mapping[str, UsageWindowEntry],
+    ignore_standard_quota_status: bool,
+) -> StandardQuotaWindows:
+    if standard_windows:
+        return standard_windows
+    if ignore_standard_quota_status:
+        return {}
+    return {
+        account.id: (
+            primary if isinstance(primary := latest_primary.get(account.id), UsageHistory) else None,
+            secondary if isinstance(secondary := latest_secondary.get(account.id), UsageHistory) else None,
+        )
+        for account in accounts
+    }
 
-        try:
-            await self.scheduler.wait_for(asyncio.gather(*requests), timeout=self.wait_seconds)
-        except TimeoutError:
-            # Shared refreshes can finish after this selection has stopped waiting.
-            self._timed_out = True
-        return True
 
-    async def candidates(
+def _admissible_weekly_account_ids(
+    states: Iterable[AccountState],
+    *,
+    candidates: list[Account],
+    now: float,
+    lease_kind: AccountLeaseKind | None,
+    caps: AccountConcurrencyCaps | None,
+    stream_reserve_slots: int,
+    traffic_class: TrafficClass,
+) -> set[str]:
+    cap_states = (
+        filter_states_for_account_caps(
+            states,
+            lease_kind=lease_kind,
+            caps=caps,
+            stream_reserve_slots=stream_reserve_slots,
+        )
+        if caps is not None
+        else list(states)
+    )
+    available, _ = partition_admissible_states(cap_states, now=now, ignore_standard_quota=False)
+    if traffic_class == TRAFFIC_CLASS_OPPORTUNISTIC:
+        candidate_ids = {account.id for account in candidates}
+        opportunistic_pool = [state for state in available if state.account_id in candidate_ids]
+        if not opportunistic_pool:
+            return set()
+        opportunistic_available, _ = filter_opportunistic_candidates(opportunistic_pool, now)
+        return {state.account_id for state in opportunistic_available}
+    return {state.account_id for state in available}
+
+
+class WeeklyQuotaDiscovery:
+    """Track the single bounded discovery attempt for one account selection."""
+
+    def __init__(self, *, scheduler: Scheduler) -> None:
+        self._scheduler = scheduler
+        self._attempted = False
+        self._timed_out = False
+        self._unknown_ids: list[str] = []
+        self.should_refresh_before_selection = False
+
+    def reset_candidates(self) -> None:
+        self._unknown_ids = []
+        self.should_refresh_before_selection = False
+
+    def evaluate(
         self,
         accounts: list[Account],
-        quota: dict[str, _WeeklyQuota],
+        standard_windows: StandardQuotaWindows,
         *,
-        excluded_ids: Collection[str],
+        monthly_windows: dict[str, UsageHistory],
+        excluded_ids: set[str],
         required_account_id: str | None,
-    ) -> list[Account] | None:
+        now_epoch: int,
+        states: Iterable[AccountState] | None = None,
+        now: float | None = None,
+        lease_kind: AccountLeaseKind | None = None,
+        caps: AccountConcurrencyCaps | None = None,
+        stream_reserve_slots: int = 0,
+        traffic_class: TrafficClass = TRAFFIC_CLASS_FOREGROUND,
+    ) -> tuple[list[Account], dict[str, WeeklyQuota]]:
+        # Evaluate exhaustion before retry exclusions, affinity, or local
+        # capacity can shrink the pool to a paid-only singleton.
+        quota = {
+            account.id: weekly_quota(
+                account,
+                *standard_windows.get(account.id, (None, None)),
+                monthly=monthly_windows.get(account.id),
+                now_epoch=now_epoch,
+            )
+            for account in accounts
+        }
         candidates = _weekly_first_candidates(accounts, quota)
         if not self._attempted:
             selection_scope = {
@@ -86,7 +156,7 @@ class WeeklyQuotaRefresh:
                 for account in accounts
                 if account.id not in excluded_ids and (required_account_id is None or account.id == required_account_id)
             }
-            self.unknown_ids = sorted(
+            self._unknown_ids = sorted(
                 (
                     account.id
                     for account in accounts
@@ -100,17 +170,66 @@ class WeeklyQuotaRefresh:
                     account_id,
                 ),
             )
-            if not any(account.id in selection_scope for account in candidates) and await self.refresh():
-                return None
+            admissible_ids = (
+                selection_scope
+                if states is None
+                else _admissible_weekly_account_ids(
+                    states,
+                    candidates=candidates,
+                    now=float(now_epoch) if now is None else now,
+                    lease_kind=lease_kind,
+                    caps=caps,
+                    stream_reserve_slots=stream_reserve_slots,
+                    traffic_class=traffic_class,
+                )
+            )
+            self.should_refresh_before_selection = bool(self._unknown_ids) and not any(
+                account.id in selection_scope and account.id in admissible_ids for account in candidates
+            )
         if self._timed_out:
-            return [account for account in candidates if (used := quota[account.id].used) is not None and used < 100]
-        return candidates
+            candidates = [
+                account for account in candidates if (used := quota[account.id].used) is not None and used < 100
+            ]
+        return candidates, quota
+
+    async def refresh(self) -> bool:
+        if self._attempted or not self._unknown_ids:
+            return False
+        self._attempted = True
+        self._timed_out = not await _refresh_missing_weekly_usage(self._unknown_ids, scheduler=self._scheduler)
+        return True
 
 
-def _weekly_quota(
-    account: Account, primary: UsageHistory | None, secondary: UsageHistory | None, *, now_epoch: int
-) -> _WeeklyQuota:
-    usage = _normalize_usage_inputs(
+async def _refresh_missing_weekly_usage(account_ids: list[str], *, scheduler: Scheduler) -> bool:
+    requests = []
+    for account_id in account_ids:
+        request = UsageUpdater.request_refresh(account_id, join_inflight=True)
+        if request is None:
+            continue
+        requests.append(request)
+        if len(requests) == _WEEKLY_REFRESH_MAX_ACCOUNTS:
+            break
+
+    try:
+        await scheduler.wait_for(asyncio.gather(*requests), timeout=_WEEKLY_REFRESH_WAIT_SECONDS)
+    except TimeoutError:
+        # Shared refreshes can finish after this selection has stopped waiting.
+        return False
+    return True
+
+
+def weekly_quota(
+    account: Account,
+    primary: UsageHistory | None,
+    secondary: UsageHistory | None,
+    *,
+    monthly: UsageHistory | None = None,
+    now_epoch: int,
+) -> WeeklyQuota:
+    # An observed monthly-only fetch supersedes earlier rows in either weekly storage slot.
+    primary = usage_core.current_usage_with_long_window(primary, monthly)
+    secondary = usage_core.current_usage_with_long_window(secondary, monthly)
+    usage = normalize_usage_inputs(
         account=account, primary_entry=primary, secondary_entry=secondary, now_epoch=now_epoch
     )
     entry = usage.effective_secondary_entry
@@ -123,12 +242,12 @@ def _weekly_quota(
         and used >= 0
         and usage_core.is_weekly_window_minutes(entry.window_minutes)
         and (entry.reset_at is None or entry.reset_at > now_epoch)
-        and _usage_entry_is_recent_enough(entry.recorded_at, now=now_epoch)
+        and usage_entry_is_recent_enough(entry.recorded_at, now=now_epoch)
         else None
     )
-    has, unlimited, balance = _extract_credit_status(primary, secondary)
-    primary_used = _health_tier_primary_used(plan_type=account.plan_type, primary_used=usage.primary_used)
-    return _WeeklyQuota(
+    has, unlimited, balance = extract_credit_status(primary, secondary)
+    primary_used = health_tier_primary_used(plan_type=account.plan_type, primary_used=usage.primary_used)
+    return WeeklyQuota(
         weekly_used,
         (primary_used or 0) >= 100,
         unlimited is True or (has is not False and (balance or 0) > 0),
@@ -143,7 +262,7 @@ def _weekly_quota(
     )
 
 
-def _weekly_first_candidates(accounts: list[Account], quota: dict[str, _WeeklyQuota]) -> list[Account]:
+def _weekly_first_candidates(accounts: list[Account], quota: dict[str, WeeklyQuota]) -> list[Account]:
     subscription = []
     purchased = []
     all_exhausted = True
@@ -158,11 +277,11 @@ def _weekly_first_candidates(accounts: list[Account], quota: dict[str, _WeeklyQu
     return purchased if all_exhausted else subscription
 
 
-def _normalize_usage_inputs(
+def normalize_usage_inputs(
     *,
     account: Account,
-    primary_entry: _UsageWindowEntry | None,
-    secondary_entry: _UsageWindowEntry | None,
+    primary_entry: UsageWindowEntry | None,
+    secondary_entry: UsageWindowEntry | None,
     now_epoch: int,
 ) -> _NormalizedUsageInputs:
     """Normalize persisted usage for routing and explicit probe settlement."""
@@ -204,7 +323,7 @@ def _normalize_usage_inputs(
         and effective_secondary_entry is not None
         and effective_secondary_entry is not primary_entry
         and (effective_secondary_entry.recorded_at - primary_entry.recorded_at).total_seconds()
-        > _SIBLING_FETCH_MARGIN_SECONDS
+        > usage_core.SIBLING_FETCH_MARGIN_SECONDS
     ):
         primary_window_minutes = None
     if secondary_used is not None and secondary_reset is not None and secondary_reset <= now_epoch:
@@ -221,7 +340,7 @@ def _normalize_usage_inputs(
     )
 
 
-def _health_tier_primary_used(*, plan_type: str | None, primary_used: float | None) -> float | None:
+def health_tier_primary_used(*, plan_type: str | None, primary_used: float | None) -> float | None:
     """Drop primary usage when the plan has no primary-window capacity."""
     # Storage may retain a legacy/synthetic primary row for free accounts. The
     # health state machine must follow plan capacity, not the row's slot, or
@@ -232,7 +351,7 @@ def _health_tier_primary_used(*, plan_type: str | None, primary_used: float | No
     return primary_used
 
 
-def _usage_entry_recorded_after_block(entry: _UsageWindowEntry | None, blocked_at: float) -> bool:
+def usage_entry_recorded_after_block(entry: UsageWindowEntry | None, blocked_at: float) -> bool:
     if entry is None or entry.recorded_at is None:
         return False
     recorded_at = entry.recorded_at
@@ -243,15 +362,15 @@ def _usage_entry_recorded_after_block(entry: _UsageWindowEntry | None, blocked_a
     return int(recorded_at.timestamp()) > int(blocked_at)
 
 
-def _extract_credit_status(
-    *entries: _UsageWindowEntry | None,
+def extract_credit_status(
+    *entries: UsageWindowEntry | None,
     recorded_after: float | None = None,
 ) -> tuple[bool | None, bool | None, float | None]:
     credit_entries: list[UsageHistory] = [
         entry
         for entry in entries
         if isinstance(entry, UsageHistory)
-        and (recorded_after is None or _usage_entry_recorded_after_block(entry, recorded_after))
+        and (recorded_after is None or usage_entry_recorded_after_block(entry, recorded_after))
         and not (entry.credits_has is None and entry.credits_unlimited is None and entry.credits_balance is None)
     ]
     if not credit_entries:
@@ -265,7 +384,7 @@ def _extract_credit_status(
     return None, None, None
 
 
-def _usage_entry_is_recent_enough(recorded_at: datetime | None, *, now: float) -> bool:
+def usage_entry_is_recent_enough(recorded_at: datetime | None, *, now: float) -> bool:
     if recorded_at is None:
         return False
     current_time = datetime.fromtimestamp(now, tz=timezone.utc)

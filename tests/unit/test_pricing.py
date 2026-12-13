@@ -14,6 +14,7 @@ from app.core.usage.pricing import (
     UsageTokens,
     calculate_cost_breakdown_from_usage,
     calculate_cost_from_usage,
+    calculate_cost_microdollars_from_usage,
     calculate_costs,
     get_pricing_for_model,
     resolve_model_alias,
@@ -663,3 +664,13 @@ def test_ultrafast_uses_request_date_across_pacific_midnight(model, standard, re
 def test_existing_ultrafast_models_keep_list_rates(model, expected):
     item = CostItem(model, UsageTokens(300_000, 10_000, 200_000), "ultrafast")
     assert calculate_costs([item]).total_usd_7d == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("tier,scale", [(None, 1), ("fast", 2), ("priority", 2)])
+@pytest.mark.parametrize("tokens,expected", [(272_000, 1_076_000), (272_001, 1_952_016)])
+def test_astra_63_cache_and_context_pricing(tier: str | None, scale: int, tokens: int, expected: int) -> None:
+    resolved = get_pricing_for_model("GPT-6.3-ASTRA-2026-12-11")
+    assert resolved == ("gpt-6.3-astra", DEFAULT_PRICING_MODELS["gpt-6.3-astra"])
+    usage = UsageTokens(tokens, 10_000, cached_input_tokens=200_000, cache_write_input_tokens=10_000)
+    assert calculate_cost_microdollars_from_usage(usage, resolved[1], service_tier=tier) == expected * scale
+    assert calculate_cost_from_usage(usage, resolved[1], service_tier=tier) == pytest.approx(expected * scale / 1e6)

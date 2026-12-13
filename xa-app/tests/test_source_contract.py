@@ -69,7 +69,7 @@ def test_backend_spec_bundles_offline_pricing_snapshot() -> None:
     spec = (XA_APP / "backend.spec").read_text(encoding="utf-8")
     assert '(str(repo_root / "app/core/usage/pricing_snapshot.json"), "app/core/usage")' in spec
     catalog = json.loads((XA_APP.parent / "app/core/usage/pricing_snapshot.json").read_text(encoding="utf-8"))
-    assert {"gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra"} <= catalog["models"].keys()
+    assert {"gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-terra"} <= catalog["models"].keys()
 
 
 def test_desktop_icon_contains_the_reviewed_frames() -> None:
@@ -83,3 +83,18 @@ def test_desktop_icon_contains_the_reviewed_frames() -> None:
         width, height, _, _, _, _, length, offset = struct.unpack_from("<BBBBHHII", data, 6 + index * 16)
         assert (width or 256, height or 256) == (size, size)
         assert data[offset:offset + length] == (icons / "frames" / f"{size}.png").read_bytes()
+
+
+def test_desktop_registry_resources_and_migration_head() -> None:
+    from alembic.script import ScriptDirectory
+
+    spec = (XA_APP / "backend.spec").read_text(encoding="utf-8")
+    assert '"app/core/openai/gpt-6-astra-instructions*.txt"), "app/core/openai"' in spec
+    app = XA_APP.parent / "app"
+    for suffix in (".txt", ".LICENSE.txt"):
+        assert (app / "core/openai" / f"gpt-6-astra-instructions{suffix}").stat().st_size > 0
+    scripts = ScriptDirectory(str(app / "db/alembic"))
+    assert len(scripts.get_heads()) == 1
+    history = {step.revision for step in scripts.walk_revisions()}
+    assert "20261129_000000_request_connection_owner" in history
+    assert "20261211_000000_merge_cache_write_and_model_source_heads" in history

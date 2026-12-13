@@ -45,7 +45,7 @@ The native launcher MUST reuse a healthy codex-lb service on the configured loop
 
 ### Requirement: XA LB icon identifies the running application
 
-The native executable MUST embed a deterministic multi-resolution icon matching the XA DevHub visual language with `LB` lettering. The large and small window class icons, title bar, taskbar, and executable file MUST use that resource.
+The native executable MUST embed a deterministic multi-resolution icon with a white `L` and a blue `B` on a dark navy rounded square with a blue border. The large and small window class icons, title bar, taskbar, and executable file MUST use that resource.
 
 #### Scenario: Native application is running
 
@@ -93,3 +93,12 @@ The default Windows builder SHALL retain compiler and backend analysis caches ac
 
 - **WHEN** a dashboard rebuild replaces a generated asset
 - **THEN** the next package SHALL include the replacement and omit the removed asset without requiring fresh Python dependency analysis.
+
+### Requirement: Desktop startup after upstream changes
+
+The Windows bundle MUST include the Astra instructions and license and provide one database head reachable from both XA and upstream histories.
+
+#### Scenario: Upgrade the XA profile
+
+- **WHEN** the backend starts on the XA connection-owner revision
+- **THEN** the registry imports and the migration retains connection ownership while adding upstream cache-write and model-source support

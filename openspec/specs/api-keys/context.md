@@ -47,3 +47,7 @@ yield the 8192 cap like any other large payload.
 ## GPT-6.2 and GPT-6.1 Terra cost estimates
 
 The November 24, 2026 bundled catalog includes GPT-6.2 Astra, GPT-6.2 Sol, and GPT-6.1 Terra. Cost estimates use uncached input, cache reads, and output. Standard and Fast/Priority use the full-request long-context rates above 272,000 total input tokens. Terra also has published Flex rates. GPT-6.2 Ultrafast costs three times Standard until midnight Pacific on March 1, 2027, when it changes to six times Standard. Request logs use the request timestamp, and cost-based API key reservations use their creation time for settlement. [OpenAI API pricing](https://developers.openai.com/api/docs/pricing)
+
+## GPT-6.3 Astra pricing
+
+[OpenAI’s model page](https://developers.openai.com/api/docs/models/gpt-6.3-astra) lists Standard rates of $8 input, $0.40 cached input, $10 cache writes and $40 output per million tokens. Above 272,000 input tokens these become $16, $0.80, $20 and $60 respectively. Fast doubles each rate. The usage record has one write count without a retention duration, so estimates use the 30-minute rate. A million 12-hour write tokens would cost twice the estimated write charge. Flex and Ultrafast are unsupported.

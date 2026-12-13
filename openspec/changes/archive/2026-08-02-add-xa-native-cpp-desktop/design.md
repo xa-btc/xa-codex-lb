@@ -29,7 +29,7 @@ The native host creates its Win32 window and WebView2 loading view immediately. 
 
 ## Icon
 
-The icon generator follows XA DevHub's deterministic design language: dark navy rounded square, accent-blue border, white `L`, and accent-blue `B`. It emits a multi-resolution ICO used as the executable resource and Win32 class icon. The generator source is retained so the asset is reproducible and open.
+The icon generator draws a dark navy rounded square with a blue border, a white `L`, and a blue `B`. It emits a multi-resolution ICO used as the executable resource and Win32 class icon. The generator source is retained so the asset is reproducible and open.
 
 ## Security and failure handling
 

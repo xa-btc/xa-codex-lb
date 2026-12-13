@@ -116,6 +116,25 @@ def _normalize_usage(usage: UsageTokens | ResponseUsage | None) -> UsageTokens |
 
 
 DEFAULT_PRICING_MODELS: dict[str, ModelPrice] = {
+    "gpt-6.3-astra": ModelPrice(
+        input_per_1m=8.0,
+        cached_input_per_1m=0.4,
+        output_per_1m=40.0,
+        cache_write_input_per_1m=10.0,
+        priority_input_per_1m=16.0,
+        priority_cached_input_per_1m=0.8,
+        priority_output_per_1m=80.0,
+        priority_cache_write_input_per_1m=20.0,
+        long_context_threshold_tokens=272_000,
+        long_context_input_per_1m=16.0,
+        long_context_cached_input_per_1m=0.8,
+        long_context_output_per_1m=60.0,
+        long_context_cache_write_input_per_1m=20.0,
+        priority_long_context_input_per_1m=32.0,
+        priority_long_context_cached_input_per_1m=1.6,
+        priority_long_context_output_per_1m=120.0,
+        priority_long_context_cache_write_input_per_1m=40.0,
+    ),
     "gpt-6.2-astra": ModelPrice(
         ultrafast_multiplier=6.0,
         ultrafast_launch_multiplier=3.0,

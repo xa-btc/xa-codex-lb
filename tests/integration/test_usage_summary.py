@@ -233,8 +233,11 @@ async def test_usage_summary_uses_persisted_request_log_cost(db_setup):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("model,tier,expected", [("gpt-6.2-astra", "fast", 4.72), ("gpt-6.2-sol", "priority", 1.18)])
-async def test_usage_summary_includes_gpt_6_2_cost(db_setup, model, tier, expected):
+@pytest.mark.parametrize(
+    "model,tier,expected",
+    [("gpt-6.3-astra", "fast", 4.72), ("gpt-6.2-astra", "fast", 4.72), ("gpt-6.2-sol", "priority", 1.18)],
+)
+async def test_usage_summary_includes_gpt_6_cost(db_setup, model, tier, expected):
     async with SessionLocal() as session:
         logs = RequestLogsRepository(session)
         saved = await logs.add_log(

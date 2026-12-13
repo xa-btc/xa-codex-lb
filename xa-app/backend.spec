@@ -16,6 +16,7 @@ hidden_imports = (
     ]
 )
 datas = [
+    (str(repo_root / "app/core/openai/gpt-6-astra-instructions*.txt"), "app/core/openai"),
     (str(repo_root / "app/core/usage/pricing_snapshot.json"), "app/core/usage"),
     (str(repo_root / "app" / "db" / "alembic"), "app/db/alembic"),
     (str(repo_root / "app" / "modules" / "oauth" / "templates"), "app/modules/oauth/templates"),

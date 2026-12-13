@@ -10,6 +10,9 @@ depends_on = None
 
 
 def upgrade() -> None:
+    # A repaired Alembic ledger can replay this branch over an upgraded XA database.
+    if any(column["name"] == "connection_owner" for column in sa.inspect(op.get_bind()).get_columns("request_logs")):
+        return
     op.add_column("request_logs", sa.Column("connection_owner", sa.String(), nullable=True))
 
 

@@ -12,6 +12,8 @@ python oauth sqlalchemy dashboard load-balancer openai rate-limit api-proxy code
 
 **English** | [简体中文](./README.zh-CN.md)
 
+**Windows desktop** · [Build and run the XA desktop app](xa-app/README.md#build-and-run) with the native Win32 host and WebView2 dashboard.
+
 Load balancer for ChatGPT accounts. Pool multiple accounts, track usage, manage API keys, view everything in a dashboard.
 
 **Documentation: <https://soju06.github.io/codex-lb/>** — getting started, client setup, configuration, deployment, troubleshooting, and more screenshots.
